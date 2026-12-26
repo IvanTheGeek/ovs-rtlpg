@@ -216,6 +216,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/isa`** builds each program with SDCC (small/medium/large/stack-auto)
   and compares rtlsim's output with the host build's.
 - **`tests/bank`** exercises code and constants in BANK1-3 called across banks.
+- **`tests/ctl`** makes a control-mode client's mistakes: a bad number, a
+  client that goes away.
 - **`tests/flashbusy`** checks the rule that banked code doesn't run while
   the flash is busy, and **`tests/cov`** the coverage dump.
 - **`tests/fw`** drives a firmware image through control mode

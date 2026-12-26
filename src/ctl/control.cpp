@@ -802,6 +802,8 @@ bool controller::request(const std::string &line, std::string &reply)
 			throw ctl_error("unknown request: " + line);
 	} catch (const ctl_error &e) {
 		reply = std::string("err ") + e.what();
+	} catch (const std::logic_error &) {	// std::stoull: no number, or out of range
+		reply = "err bad number: " + line;
 	}
 	m_sys->flash().sync();
 	return true;
