@@ -9,7 +9,8 @@
 // - A packet-in from the learn table is a frame from an unknown source: its
 //   (VID, MAC) is learned on its ingress port. Any other packet-in is for the
 //   CPU port's NIC.
-// - A learned entry's flow that idles out ages the entry out.
+// - A learned entry's flow that idles out ages the entry out. Neither
+//   recompiles by itself: update(), after each poll, does it once for all.
 // - The RLDP engine (loop detection: sys/rldp.h), its probes sent by
 //   packet-out, so a port the firmware blocked still sends them.
 #ifndef RTLSIM_FABRIC_H

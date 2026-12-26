@@ -13,8 +13,10 @@ The image is an endless loop. A learned host is still known
 
 and no longer once its learn flow really went: its idle timeout has run out,
 or someone deleted it. Then its next frame has it learned again.
+
+1,000 new hosts at once are learned together, not with a compile for each.
 """
-import argparse, os, socket, struct, subprocess, sys, tempfile, time
+import argparse, os, socket, struct, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 HELLO, ECHO_REQUEST, ECHO_REPLY, PACKET_IN, FLOW_REMOVED, FLOW_MOD = 0, 2, 3, 10, 11, 14
@@ -43,12 +45,22 @@ class Switch:
         self.sock.connect(path)
         self.send(HELLO)
 
+    @staticmethod
+    def message(kind, body=b""):
+        return struct.pack("!BBHI", 4, kind, 8 + len(body), 1) + body
+
     def send(self, kind, body=b""):
-        self.sock.sendall(struct.pack("!BBHI", 4, kind, 8 + len(body), 1) + body)
+        self.sock.sendall(self.message(kind, body))
 
     def sync(self):
+        """Take what rtlsim sends for all that it was sent. It installs flows once it has read what is there, so
+        they come before its answer to a second echo request, not to the first."""
+        for _ in range(2):
+            self.send(ECHO_REQUEST)
+            self.take()
+
+    def take(self):
         """Take what rtlsim sends, up to its answer to an echo request."""
-        self.send(ECHO_REQUEST)
         while True:
             while len(self.buf) < 8 or len(self.buf) < int.from_bytes(self.buf[2:4], "big"):
                 got = self.sock.recv(65536)
@@ -72,12 +84,27 @@ class Switch:
         else:
             self.flows.pop(f, None)
 
-    def frame(self, port, mac):
-        """A frame from mac in on a port, as the learn table sends it up. Returns mac's learn flow and its cookie."""
+    def packet_in(self, port, mac):
+        """A frame from mac in on a port, as the learn table sends it up."""
         f = b"\xff" * 6 + mac + b"\x81\x00\x00\x01\x08\x06" + bytes(46)
-        self.send(PACKET_IN, struct.pack("!IHBBQHHII4x2x", 0xffffffff, len(f), 0, LEARN, 0, 1, 12, IN_PORT, port) + f)
+        return self.message(PACKET_IN, struct.pack("!IHBBQHHII4x2x", 0xffffffff, len(f), 0, LEARN, 0, 1, 12, IN_PORT, port) + f)
+
+    def frame(self, port, mac):
+        """A host's frame. Returns its learn flow and that one's cookie."""
+        self.sock.sendall(self.packet_in(port, mac))
         self.sync()
         return next((f, c) for f, c in self.flows.items() if f[0] == LEARN and mac in f[2])
+
+    def burst(self, port, macs):
+        """A frame from each, all in one go. Returns how long rtlsim took over them, in seconds."""
+        data = b"".join(self.packet_in(port, m) for m in macs) + self.message(ECHO_REQUEST)
+        start = time.monotonic()
+        t = threading.Thread(target=self.sock.sendall, args=(data,))	# rtlsim answers while it reads
+        t.start()
+        self.take()
+        t.join()
+        self.sync()
+        return time.monotonic() - start
 
     def notice(self, flow_cookie, reason):
         """OVS's notice that a flow went, whatever is in the table by now"""
@@ -144,6 +171,11 @@ def main():
             sw.frame(P, h4)
             check(gone and sw.known(h4, P),
                   "a learn flow deleted by hand: its host is aged out, and learned again from its next frame")
+
+            many = [bytes((2, 0, 0, 1, i >> 8, i & 0xff)) for i in range(1000)]	# all fit the L2 table's buckets
+            took = sw.burst(P, many)
+            macs = b"".join(f[2] for f in sw.flows if f[0] == LEARN)
+            check(all(m in macs for m in many) and took < 0.5, f"{len(many)} new hosts at once: all learned, in {took:.2f} s")
         finally:
             p.terminate()
             p.wait()
