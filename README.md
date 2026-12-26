@@ -45,7 +45,8 @@ Boot a firmware image and drive its CLI over stdin/stdout:
 build produces. `--flash state.bin` keeps the chip in a file across runs, so
 the saved config, firmware updates and loader state persist. `--board FILE`
 selects the hardware (below); without it, the built-in SWTG024AS is used. The
-web password is 1234 and the default address is 192.168.2.2 (CLI: `ip`).
+web password is 1234 and the default address, from the image's config, is
+192.168.10.247 in RTLPlayground's (CLI: `ip`).
 
 Tests need SDCC to build their 8051 programs; by default the one in
 `$RTLPG/toolchain` (`RTLPG` defaults to `~/src/RTLPlayground`).
@@ -70,8 +71,8 @@ OVS and check delivery on both allowed and blocked paths.
 
 For the full switch, rtlsim is the OpenFlow controller of an OVS bridge:
 
-    tools/rtlswitch.py fw.bin --host 1=192.168.2.1/24 --host 2=192.168.2.3/24
-    sudo ip netns exec rtl-sw0-1 ping 192.168.2.2
+    tools/rtlswitch.py fw.bin --host 1=192.168.10.1/24 --host 2=192.168.10.3/24
+    sudo ip netns exec rtl-sw0-1 ping 192.168.10.247
 
 `tools/rtlswitch.py` (needs sudo) builds a private OVS, makes every front port
 an OVS port, and gives each `--host FRONT=ADDR/LEN` its own network namespace
