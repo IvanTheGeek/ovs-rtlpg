@@ -70,7 +70,7 @@ class SimSwitch(hwprobe.Switch):
 		from simconsole import Console
 		self.PROMPT = b"\n> "	# the firmware's prompt
 		self.c = Console(rtlsim, image, ["--board", os.path.join(HERE, "../boards/swgt024_v2_0_unmanaged.json"), "--cycles", "0"])
-		if not self.c.expect(PROMPT, 30):
+		if not self.c.expect(self.PROMPT, 30):
 			raise SystemExit("mcprobe: rtlsim did not reach the prompt")
 
 	def cmd(self, *lines):
