@@ -27,7 +27,8 @@ and restarts the CPU. Why some resets hang real hardware is not known; under
 before its switch init hangs the chip until a power cut, as the 8x's did on
 the bench, with the end of RTLPlayground's switch init as a proxy trigger
 (`sys/system.h`; a reset by the loader boots; `--no-early-reset-hang` turns
-it off).
+it off). Nothing hangs without `--switch-init REG:MASK`, the register write
+that ends the switch init: RTLPlayground's is `632c:1f0000`.
 Registers nobody has modelled are plain storage, and the first access to each
 is logged (`unmodelled reg ...`).
 
@@ -141,6 +142,7 @@ bytes) answers on the cage's I2C bus. `tools/mksfp.py` writes one
 | `--control SOCKET` | a test drives the clock over a socket (below) |
 | `--map FILE` / `--check-banks MAP` | symbols, for `--control`; report constants read through the wrong code bank |
 | `--flash-timing` | make flash erases/programs take their real time |
+| `--early-reset-hang --switch-init REG:MASK` | a chip reset before that write hangs the chip, as an RTL8373 did (`--control` has the first on; without the second nothing hangs) |
 | `--trace`, `--trace-sfr`, `--trace-reg`, `--trace-flash`, `--trace-nic`, `--trace-i2c`, `--trace-of`, `--trace-reset` | trace output on stderr |
 | `--print-flows` | print the compiled flow set at exit |
 | `--stats`, `--quiet` | summary counters; suppress the "unmodelled" log |
@@ -220,6 +222,7 @@ beside this checkout. They use this repository's simulator and libraries
   the flash is busy, and **`tests/cov`** the coverage dump.
 - **`tests/fw`** drives a firmware image through control mode
   (`test_control.py`) and the early-reset hang model (`test_early_reset.py`).
+- **`tests/options`** gives rtlsim options that can't be right.
 - **`tests/flash`** is the flash model's own test, on the host.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
