@@ -215,6 +215,8 @@ beside this checkout. They use this repository's simulator and libraries
 
 - **`tests/isa`** builds each program with SDCC (small/medium/large/stack-auto)
   and compares rtlsim's output with the host build's.
+- **`tests/nic`** floods `--nic` with frames: the firmware's clock doesn't
+  run ahead of the wall clock.
 - **`tests/bank`** exercises code and constants in BANK1-3 called across banks.
 - **`tests/flashbusy`** checks the rule that banked code doesn't run while
   the flash is busy, and **`tests/cov`** the coverage dump.
