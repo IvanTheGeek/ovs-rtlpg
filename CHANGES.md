@@ -2,7 +2,7 @@
 
 The simulator is [sirmick's](https://github.com/sirmick/ovs-rtlpg). This branch, `main-itg`, is its `main` (`b339f7b`)
 with the changes below. Each is on a branch of its own, so that any of them can go there alone. All start from that
-`main`, but for two that go on top of another change. The last column has the pull requests that are open there.
+`main`, but for those that go on top of another change. The last column has the pull requests that are open there.
 
 A firmware test that comes out differently on this branch than on `main` should be explained by a line of this table. If
 none does, the fault is likely in this branch.
@@ -29,9 +29,12 @@ none does, the fault is likely in this branch.
 | `rtlswitch.py --topo`: a board's module is found for every switch, and a name that is too long is refused | `topo-modules-and-names` | |
 | `tools/mcprobe.py` runs on rtlsim again | `mcprobe-prompt` | |
 | The switch VM is built on Alpine 3.24 | `vm-alpine` | |
+| README: every option, and what rtlsim exits with | `readme-options`, on top of `options-say-so` | |
 | README: the firmware's default address | `readme-address` | |
+| [doc/what-is-modelled.md](doc/what-is-modelled.md): every part of the chip, and how sure its model is | `doc-how-sure`, on top of `design-what-is-built` | |
+| DESIGN.md and doc/igmp-multicast.md say what is built, not what was planned | `design-what-is-built`, on top of `trap-reserved-frames` | |
 
-`make test` has a test for each but the last two. The firmware tests that go with some of them are in
+`make test` has a test for each, but for the VM and the last three. The firmware tests that go with some of them are in
 [IvanTheGeek/rtlpg-tests](https://github.com/IvanTheGeek/rtlpg-tests), on its branch of the same name.
 
 Our changes are under the same MIT license as the rest ([LICENSE](LICENSE)). `third_party/mame/`, which we don't change,
