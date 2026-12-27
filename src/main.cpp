@@ -125,6 +125,7 @@
 #include "net/openflow.h"
 #include "fabric/fabric.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <strings.h>
@@ -480,9 +481,10 @@ int main(int argc, char **argv)
 		};
 	}
 	sys.nic().transmit = [&](unsigned p, const std::vector<u8> &f) {
-		if (wire && int(p) == nic_port)
+		if (wire && int(p) == nic_port) {
 			wire->send(f);
-		else if (ofp)
+			sys.tables().passed(p, true, 1, f.size());
+		} else if (ofp)
 			ofp->packet_out(p, f);
 	};
 	std::unique_ptr<fabric> fab;
@@ -514,7 +516,10 @@ int main(int argc, char **argv)
 		if (stdin_open && sys.uart_idle())
 			stdin_open = pump_stdin(sys);
 		if (wire)
-			wire->poll([&](const u8 *f, size_t n) { sys.nic().receive(nic_port, f, n); });
+			wire->poll([&](const u8 *f, size_t n) {
+				sys.tables().passed(nic_port, false, 1, std::max<size_t>(n, 60));	// on a cable none is shorter
+				sys.nic().receive(nic_port, f, n);
+			});
 		if (ofp) {
 			ofp->poll();
 			fab->update();

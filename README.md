@@ -12,7 +12,8 @@ whole thing behaves as a real managed switch with an IP. See
 - The 8051 (MAME's mcs51/DW8051 core) with the RTL837x's code banking.
 - The flash chip (SPI-NOR), so the saved config and firmware updates persist.
 - The switch core: the register handshake, SerDes, SMI/PHY, and the VLAN / L2 /
-  counter tables.
+  counter tables. The counters have each port's frames and bytes, but not which
+  frames were multicast or how long they were (`src/sys/tables.h`).
 - The CPU-port NIC, the I2C master and SFP modules, and (on PoE boards) an
   RTL8238B PoE-controller stub.
 - The fabric: a compiler from the chip's register state to an OpenFlow flow
@@ -204,7 +205,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, the port counters, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -218,6 +219,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/bank`** exercises code and constants in BANK1-3 called across banks.
 - **`tests/flashbusy`** checks the rule that banked code doesn't run while
   the flash is busy, and **`tests/cov`** the coverage dump.
+- **`tests/counters`** has a port's counters read as a firmware reads them,
+  while frames pass on the wire or by Open vSwitch's count.
 - **`tests/fw`** drives a firmware image through control mode
   (`test_control.py`) and the early-reset hang model (`test_early_reset.py`).
 - **`tests/flash`** is the flash model's own test, on the host.

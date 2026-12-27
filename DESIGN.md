@@ -115,7 +115,14 @@ traced. Registers that need behaviour get a handler:
   L2 table, and any others, kept as real tables. The execute bit clears itself,
   and read-back is filled from the table.
 - **Link and port status**: from the PHY model.
-- **MIB counters** (`STAT_*`): from OVS port and flow stats.
+- **MIB counters** (`STAT_*`): a port's frames and bytes, from OVS's port
+  stats, which rtlsim asks for four times a second, or from the wire with
+  `--nic`. OVS doesn't say which frames were unicast, multicast or broadcast,
+  nor their sizes: those counters read 0, and so do the errors and drops.
+  What comes over a veth isn't always as on a cable: a short frame has no
+  padding, so that it counts for fewer bytes, and what a host with TSO on
+  hands over in one piece, up to 64 KB, is one frame. A chip reset clears
+  the counters.
 - **Reset** (`REG_RESET`, chip reset): resets the CPU; flash and the PHY state persist.
 - **Random number** (`RAND_NUM*`), the seconds counter.
 
@@ -160,7 +167,7 @@ the NIC model, against the same tables.
 Still to do (phase 5): STP port states and traps (`MSTP_STATES`, `RMA_*`),
 LAG (`select` groups from `TRK_*`), mirroring, storm control and rate
 limits as meters, multicast entries and IGMP, per-port learning off, the
-egress tag mode (`VLAN_PORT_EGR_TAG`), counters from OVS stats. Unknowns: the
+egress tag mode (`VLAN_PORT_EGR_TAG`). Unknowns: the
 ageing time register (300 s, `--ageing S` for tests), and whether a full L2
 table floods (it does here).
 

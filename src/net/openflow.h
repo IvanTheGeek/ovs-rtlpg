@@ -12,7 +12,7 @@
 // what is installed (adds, and strict deletes), and a reconnect installs the
 // whole set again. The CPU's frames are packet-outs.
 //
-// Messages: HELLO, ECHO, FEATURES, SET_CONFIG, FLOW_MOD, PORT_DESC,
+// Messages: HELLO, ECHO, FEATURES, SET_CONFIG, FLOW_MOD, PORT_DESC, PORT_STATS,
 // PORT_STATUS, PACKET_IN, PACKET_OUT, FLOW_REMOVED, BARRIER, ERROR (logged).
 #ifndef RTLSIM_OPENFLOW_H
 #define RTLSIM_OPENFLOW_H
@@ -20,6 +20,7 @@
 #include "emu.h"
 #include "fabric/flow.h"
 
+#include <chrono>
 #include <functional>
 #include <map>
 #include <string>
@@ -44,6 +45,12 @@ public:
 	std::function<void(const flow &f)> flow_removed;
 	// A port appeared, changed or went away: up = link up and not disabled.
 	std::function<void(unsigned phys_port, bool exists, bool up)> port_status;
+	// What the switch has counted on a port, in and out: when it connects, and
+	// then four times a second.
+	struct port_count {
+		u64 frames[2] = {}, bytes[2] = {};
+	};
+	std::function<void(unsigned phys_port, const port_count &c)> port_counts;
 	bool trace = false;
 
 private:
@@ -52,6 +59,7 @@ private:
 	void port(const u8 *p, bool deleted);
 	void start();
 	void sync();
+	void ask_counts();
 	void flow_mod(u8 command, const flow &f);
 	void drop();
 
@@ -59,6 +67,8 @@ private:
 	int m_listen = -1, m_conn = -1;
 	std::vector<u8> m_in;
 	u32 m_xid = 1;
+	bool m_counts_asked = false;
+	std::chrono::steady_clock::time_point m_counts_next;
 	std::vector<flow> m_flows;				// what should be installed
 	std::map<std::string, flow> m_installed;		// by match text
 };

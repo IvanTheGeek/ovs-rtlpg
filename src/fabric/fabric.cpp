@@ -57,6 +57,17 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 		}
 		update();
 	};
+	m_of.port_counts = [this](unsigned p, const of_controller::port_count &c) {
+		for (int out = 0; out < 2; out++) {
+			auto const &last = m_counts[p];
+			if (!(m_counted >> p & 1))
+				continue;		// what the switch had before rtlsim came isn't the chip's
+			bool const anew = c.frames[out] < last.frames[out];	// the port was made anew
+			m_sys.tables().passed(p, out, c.frames[out] - (anew ? 0 : last.frames[out]), c.bytes[out] - (anew ? 0 : last.bytes[out]));
+		}
+		m_counts[p] = c;
+		m_counted |= 1u << p;
+	};
 }
 
 std::vector<u32> fabric::inputs() const

@@ -376,11 +376,30 @@ void switch_tables::flush_exec(u32 ctrl)
 	}
 }
 
+// A counter's 64 bits, or for some of them two counters of 32.
+u64 switch_tables::counted(unsigned port, u8 counter) const
+{
+	auto const &in = m_counters[port].passed[0], &out = m_counters[port].passed[1];
+	bool const phy = phys >> port & 1;
+	switch (counter) {
+	case 0: return in.bytes + 4 * in.frames;	// octets
+	case 1: return out.bytes + 4 * out.frames;
+	case 29: case 31: return u32(out.frames);	// the flexible octet sets 1 and 0: out in the low half,
+	case 30: case 32: return in.frames << 32;	// in in the high one
+	case 45: return u32(out.frames);		// out by queue 0
+	case 46: return out.frames;			// good
+	case 47: return in.frames;
+	case 49: return phy ? out.frames : 0;		// good, as the PHY has it
+	case 50: return phy ? in.frames : 0;
+	}
+	return 0;
+}
+
 void switch_tables::stat_exec(u32 v)
 {
 	u8 const cnt = u8((((v >> 8) & 0xff) << 3) | ((v >> 5) & 0x7));
 	u8 const port = (v >> 1) & 0xf;
-	u64 const c = m_counters[port][cnt & 0x3f];
+	u64 const c = m_counters[port].set[cnt & 0x3f] + counted(port, cnt & 0x3f);
 	m_core.set_reg(STAT_V_HIGH, u32(c >> 32));
 	m_core.set_reg(STAT_V_LOW, u32(c));
 }
