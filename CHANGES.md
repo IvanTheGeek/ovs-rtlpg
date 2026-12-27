@@ -16,7 +16,7 @@ none does, the fault is likely in this branch.
 | A flood buys the firmware no extra time | with `--nic` or `--ofp`, it keeps to real time under load and has less time for each frame | `pace-real-time` | |
 | Many new hosts are learned together | 2,000 at once take 0.01 s, not 6.7 s | `learn-burst`, on top of `l2-stays-on-reconnect` | |
 | After a power cut, the flash's read command is as at the first power-on | SFR `0xb1` reads `0x0b`, not 0 | `powercut-read-command` | |
-| BPDUs, LACP and LLDP frames go where the firmware has the chip send them: to the CPU alone, or nowhere | the other ports no longer get a neighbour's frames; the firmware gets them without a VLAN tag, and also from a port for tagged frames only | `trap-reserved-frames` | |
+| BPDUs, LACP and LLDP frames go where the firmware has the chip send them: to the CPU alone, or nowhere | the other ports no longer get a neighbour's frames, LACP's not even while LACP is off; the firmware gets them without a VLAN tag, and also from a port for tagged frames only or one that STP blocks | `trap-reserved-frames` | |
 
 **Using it**
 
