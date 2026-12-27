@@ -506,11 +506,7 @@ int main(int argc, char **argv)
 	u64 pace_c0 = 0;
 	bool stdin_open = !isatty(0) || true;
 	int rc = 2;
-	for (u64 done = 0; cycles == 0 || done < u64(cycles);) {
-		// slices of 100 us of firmware time when paced, so frames wait little
-		bool const paced = realtime && ((wire && wire->connected()) || (ofp && ofp->connected()));
-		int const slice = paced ? 3125 : 100000;
-		done += slice;
+	auto take_input = [&] {
 		if (stdin_open && sys.uart_idle())
 			stdin_open = pump_stdin(sys);
 		if (wire)
@@ -520,6 +516,18 @@ int main(int argc, char **argv)
 			fab->update();
 			fab->tick();
 		}
+	};
+	// how far the firmware's clock is ahead of the wall clock, in seconds
+	auto lead = [&] {
+		return (sys.cycles - pace_c0) / CYCLES_PER_S
+			- std::chrono::duration<double>(std::chrono::steady_clock::now() - pace_t0).count();
+	};
+	for (u64 done = 0; cycles == 0 || done < u64(cycles);) {
+		// slices of 100 us of firmware time when paced, so frames wait little
+		bool const paced = realtime && ((wire && wire->connected()) || (ofp && ofp->connected()));
+		int const slice = paced ? 3125 : 100000;
+		done += slice;
+		take_input();
 		if (!sys.run(slice)) {
 			rc = 0;
 			break;
@@ -543,16 +551,19 @@ int main(int argc, char **argv)
 			pace_t0 = std::chrono::steady_clock::now();
 			pace_c0 = sys.cycles;
 		} else {
-			// sleep while ahead of the wall clock, waking for input; when
-			// behind by more than 100 ms, let it go rather than race
-			double const wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - pace_t0).count();
-			double const ahead = (sys.cycles - pace_c0) / CYCLES_PER_S - wall;
-			if (ahead > 0) {
-				struct pollfd p[3] = { { stdin_open ? 0 : -1, POLLIN, 0 }, { wire ? wire->fd() : -1, POLLIN, 0 },
-						       { ofp ? ofp->fd() : -1, POLLIN, 0 } };
+			// sleep while ahead of the wall clock, taking the input that comes
+			// but running nothing: a slice for each would let a flood carry the
+			// firmware seconds ahead, and it would then stand still as long.
+			// When behind by more than 100 ms, let it go rather than race
+			double ahead;
+			while ((ahead = lead()) > 0) {
+				struct pollfd p[3] = { { stdin_open && sys.uart_idle() ? 0 : -1, POLLIN, 0 },
+						       { wire ? wire->fd() : -1, POLLIN, 0 }, { ofp ? ofp->fd() : -1, POLLIN, 0 } };
 				struct timespec ts = { time_t(ahead), long((ahead - time_t(ahead)) * 1e9) };
-				ppoll(p, 3, &ts, nullptr);
-			} else if (ahead < -0.1) {
+				if (ppoll(p, 3, &ts, nullptr) > 0)
+					take_input();
+			}
+			if (ahead < -0.1) {
 				pace_t0 = std::chrono::steady_clock::now();
 				pace_c0 = sys.cycles;
 			}
