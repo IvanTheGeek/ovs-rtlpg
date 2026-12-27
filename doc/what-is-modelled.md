@@ -33,6 +33,7 @@ logged ("unmodelled").
 | The L2 table: layout, lookup, walk, flush | from the firmware; deletes and what a read leaves behind measured on an RTL8372 and an RTL8373 | Which addresses share a bucket (the hash isn't the chip's), the 64-entry overflow table, the register for the ageing time (300 s here, `--ageing`) |
 | STP's port states: only a forwarding port passes frames | from the firmware; BPDUs on a blocked port measured, RTL8373 | The learning state learns nothing here |
 | BPDUs, LACP, LLDP: passed on, kept for the CPU, or dropped | measured, RTL8373 (`src/sys/rma.h`) | Whether a trapped frame's source is learned (not here) |
+| Link aggregation, static and LACP: a group's ports are one link | from the firmware's documents, with real switches (`src/sys/trunk.h`) | The hash that picks the port, so which cable a conversation takes, and the firmware's setting for it |
 | IGMP snooping and IPv4 multicast | measured, RTL8372 and RTL8373 ([igmp-multicast.md](igmp-multicast.md)) | The flood mask for unknown groups, the chip's router ports; IGMPv3 on a switch |
 | Loop detection | the probe and the registers measured, RTL8373 (`src/sys/rldp.h`) | |
 | The CPU's port: ring, CPU tag, DMA, interrupt | from the firmware's driver (`src/sys/nic.h`) | How much the ring holds, the reason in the CPU tag (0 here), whether the chip fills in UDP checksums |
@@ -50,9 +51,6 @@ logged ("unmodelled").
 The firmware takes them, shows them and writes the chip's registers, and
 frames go on as if they weren't there:
 
-- **Link aggregation, static and LACP.** Every port stays a port of its own.
-  Two cables between two switches are a loop, also with a LAG over them on
-  both: one broadcast fills them.
 - **A port switched off** (`port.N.enabled off`), and a port's speed and
   duplex: the link stays as it was, and frames pass.
 - **Mirroring, storm control, rate limits, the longest frame, EEE.**

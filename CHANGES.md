@@ -17,6 +17,7 @@ none does, the fault is likely in this branch.
 | Many new hosts are learned together | 2,000 at once take 0.01 s, not 6.7 s | `learn-burst`, on top of `l2-stays-on-reconnect` | |
 | After a power cut, the flash's read command is as at the first power-on | SFR `0xb1` reads `0x0b`, not 0 | `powercut-read-command` | |
 | BPDUs, LACP and LLDP frames go where the firmware has the chip send them: to the CPU alone, or nowhere | the other ports no longer get a neighbour's frames, LACP's not even while LACP is off; the firmware gets them without a VLAN tag, and also from a port for tagged frames only or one that STP blocks | `trap-reserved-frames` | |
+| A trunk group (LAG), static or by LACP, is one link | two cables between two switches are no loop anymore; a Linux bond gets a broadcast once; either cable can be pulled; a CPU's frame for a port without a link is counted as dropped | `trunk-groups`, on top of `trap-reserved-frames` | |
 
 **Using it**
 

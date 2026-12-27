@@ -1,10 +1,10 @@
 # rtlsim — an RTL837x switch, simulated as an Open vSwitch bridge
 
 Status: phases 1-4 built, and of phase 5 (Fabric II) STP's port states, the
-traps, IGMP snooping and loop detection. The switch runs as an OVS bridge
+traps, IGMP snooping, loop detection and link aggregation. The switch runs as an OVS bridge
 whose flows are compiled from the chip's state. The CPU port's NIC and the
 firmware's TCP/IP, the web UI, SFP modules and firmware updates all work.
-Still to do: LAG, mirroring, meters and counters. See README.md. Where this
+Still to do: mirroring, meters and counters. See README.md. Where this
 page describes something that isn't built, it says so.
 
 ## Goal
@@ -391,9 +391,9 @@ turn STP or loop detection on before cabling one.
 - **Register traces:** run a CLI script on the sim and on silicon (`REGDBG`) and
   diff the traces.
 - **Behaviour**, in rtlpg-tests: VLAN tagged/untagged/PVID/leaks; L2 learn and
-  ageing; isolation; two switches cabled; IGMP snooping; loop detection; web
-  UI and API; firmware update, and power cuts in the flash model; loader
-  XMODEM. Not yet: LAG between two sims and against Linux bonding; STP rings
+  ageing; isolation; two switches cabled; LAG between two sims and against
+  Linux bonding; IGMP snooping; loop detection; web UI and API; firmware
+  update, and power cuts in the flash model; loader XMODEM. Not yet: STP rings
   of 3 with link pulls; LLDP neighbours; mirroring; rate limits (iperf3).
 - **Hybrid:** add a physical NIC to a sim bridge and cable it to a bench switch.
   Run the same tests sim ↔ silicon. This is the calibration loop for the
@@ -409,7 +409,7 @@ turn STP or loop detection on before cabling one.
    link, NIC ↔ packet-in/out. Done when you can ping the switch IP and load the web UI.
 4. **Fabric I:** VLAN, PVID, frame types, ingress filter, L2 learn/static/ageing,
    flooding, isolation. Done when the VLAN tests pass and match silicon traces.
-5. **Fabric II:** STP states, traps, IGMP and loop detection are there; LAG,
+5. **Fabric II:** STP states, traps, IGMP, loop detection and LAG are there;
    mirroring, meters/storm and counters aren't.
 6. **Networks:** the topology runner is there, with tests of two switches;
    hybrid with the bench isn't.
