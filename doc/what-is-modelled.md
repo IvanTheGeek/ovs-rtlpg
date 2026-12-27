@@ -22,7 +22,7 @@ logged ("unmodelled").
 | The flash chip: erase, program, page wrap, ids, a power cut at any step | its datasheet | |
 | Flash times, with `--flash-timing` or `--control` | datasheet, and writes measured on an RTL8373 (`src/sys/flashctl.h`) | Without either option everything is at once |
 | Banked code reads 0 while the flash is busy | measured, RTL8373 | |
-| Values after a reset: port states, loop detection, the trap's port, the longest frame | measured (`seed_chip()`, `src/sys/system.cpp`) | Every other register reads 0 until it is written |
+| Values after a reset: port states, loop detection, the trap's port, LACP frames dropped, the longest frame | measured (`seed_chip()`, `src/sys/system.cpp`) | Every other register reads 0 until it is written |
 | A reset before the switch is set up hangs the chip (`--early-reset-hang`) | measured, RTL8373 | Why it hangs isn't known; the end of the firmware's set-up stands in for it |
 
 ## Switching
@@ -32,7 +32,7 @@ logged ("unmodelled").
 | VLANs, PVIDs, accepted frame types, ingress filter, isolation | from the firmware | |
 | The L2 table: layout, lookup, walk, flush | from the firmware; deletes and what a read leaves behind measured on an RTL8372 and an RTL8373 | Which addresses share a bucket (the hash isn't the chip's), the 64-entry overflow table, the register for the ageing time (300 s here, `--ageing`) |
 | STP's port states: only a forwarding port passes frames | from the firmware; BPDUs on a blocked port measured, RTL8373 | The learning state learns nothing here |
-| BPDUs, LACP, LLDP: passed on, kept for the CPU, or dropped | from the firmware's documents, most of it measured on an RTL8373 (`src/sys/rma.h`) | LLDP on a blocked port, whether a trapped frame's source is learned |
+| BPDUs, LACP, LLDP: passed on, kept for the CPU, or dropped | measured, RTL8373 (`src/sys/rma.h`) | Whether a trapped frame's source is learned (not here) |
 | IGMP snooping and IPv4 multicast | measured, RTL8372 and RTL8373 ([igmp-multicast.md](igmp-multicast.md)) | The flood mask for unknown groups, the chip's router ports; IGMPv3 on a switch |
 | Loop detection | the probe and the registers measured, RTL8373 (`src/sys/rldp.h`) | |
 | The CPU's port: ring, CPU tag, DMA, interrupt | from the firmware's driver (`src/sys/nic.h`) | How much the ring holds, the reason in the CPU tag (0 here), whether the chip fills in UDP checksums |
