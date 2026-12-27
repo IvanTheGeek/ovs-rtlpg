@@ -71,6 +71,7 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	python3 tests/rldp/test_rldp.py --rtlsim $(BUILD)/rtlsim
 ifneq ($(FW_IMAGE),)
 	python3 tests/fw/test_control.py $(FW_IMAGE) $(FWB) --rtlsim $(BUILD)/rtlsim
+	python3 tools/mcprobe.py $(FW_IMAGE) --rtlsim $(BUILD)/rtlsim
 ifneq ($(FW_BOOT_IMAGE),)
 	python3 tests/fw/test_early_reset.py $(FW_BOOT_IMAGE) $(FWB) --rtlsim $(BUILD)/rtlsim
 endif
