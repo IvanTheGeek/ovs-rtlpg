@@ -1,5 +1,6 @@
 // rldp.cpp - see rldp.h.
 #include "sys/rldp.h"
+#include "sys/trunk.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -118,9 +119,13 @@ void rldp_engine::forward(unsigned port, const u8 *f, size_t n)
 	u32 const iso = c.reg(0x50c0 + 4 * port);
 	if (!(vl >> 25 & 1))
 		return;
+	u16 up = 0;
+	for (unsigned q = 0; q < 10; q++)
+		up |= u16(m_sys.link(q) != rtl837x_system::LINK_DOWN && (c.reg(0x5310) >> (2 * q) & 3) == 3) << q;
+	u16 const to = trunk_pick(c, u16(vl & iso & up & ~trunk_ports(c, port)));
 	for (auto &bp : m_sys.board_info().ports) {
 		unsigned const q = bp.phys;
-		if (q == port || !(vl >> q & 1) || !(iso >> q & 1) || (c.reg(0x5310) >> (2 * q) & 3) != 3)
+		if (!(to >> q & 1))
 			continue;
 		std::vector<u8> fr(f, f + n);
 		if (!(vl >> (10 + q) & 1)) {	// a tagged member: insert the PVID's tag
