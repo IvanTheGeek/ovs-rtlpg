@@ -1,0 +1,23 @@
+{
+  "name": "horaco_zx_swtg015as",
+  "comment": "Drafted by tools/mkboard.py from RTLPlayground machine/pcb/PCB_SWTG115AS_V1_0_11639.c (PCB_SWTG115AS_V2_0_16030.c).",
+  "model": "Horaco ZX-SWTG015AS",
+  "chip": "RTL8372",
+  "uuid": "0xc7a80000",
+  "lot": "0x77000000",
+  "flash": {
+    "size": "2M",
+    "jedec": "ef40",
+    "comment": "assumed: the source doesn't say"
+  },
+  "factory_mac_at": "0x1FC000",
+  "reset_gpio": 54,
+  "ports": [
+    {"phys": 4, "front": "1"},
+    {"phys": 5, "front": "2"},
+    {"phys": 6, "front": "3"},
+    {"phys": 7, "front": "4"},
+    {"phys": 3, "front": "5"},
+    {"phys": 8, "front": "6", "sfp": {"slot": 1, "detect_gpio": 30, "los_gpio": 37, "i2c": [39, 40], "module": null}}
+  ]
+}
