@@ -20,6 +20,7 @@ rtl837x_system::rtl837x_system(std::unique_ptr<flash_controller> flash, const bo
 	: m_cpu(125000000), m_flash(std::move(flash)), m_board(b),
 	  m_code_ram(0x4000, 0xff), m_xdata(0x10000, 0)
 {
+	m_tables.phys = m_id.rtl8373 ? 0x0ff : 0x0f0;
 	seed_chip();
 	model_links();
 	model_gpio();
@@ -488,6 +489,7 @@ void rtl837x_system::chip_reset()
 	bool const app = m_cpu.code_loaded;	// software loaded the code running: the application
 	resets++;
 	m_tables.settle();
+	m_tables.clear_counters();
 	reset(true);
 	if (!early_reset_hang || !switch_init_mask || !app || m_switch_init || m_held)
 		return;

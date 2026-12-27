@@ -21,6 +21,7 @@ none does, the fault is likely in this branch.
 | A port that the firmware switches off has no link, at either end | `port N off` takes the port down on Open vSwitch, so that a host or switch on it sees its cable go; as the firmware starts, every copper port is down for a moment; with `--nic` the wire is dead meanwhile | `port-off` | |
 | A copper port's PHY has the link's speed and duplex | the web page and the CLI no longer show every copper port as half duplex, nor LLDP to the neighbour; before the object model, `port N show` has the right speed, or that the link is down | `phy-status`, on top of `port-off` | |
 | The firmware's clock keeps time while the processor sleeps | it ran 0.4 % slow asleep, about 1 s in 5 minutes with RTLPlayground's firmware; `--control` was exact before | `sleep-keeps-time` | |
+| The port counters count | the firmware's statistics show each port's frames and bytes, in and out, to the frame as the hosts have them; a chip reset starts them from 0, also what `stat set` put there; which frames were multicast, their sizes, errors and drops still read 0, and with `--control` nothing counts by itself, as before | `port-counters` | |
 
 **Using it**
 

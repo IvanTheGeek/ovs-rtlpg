@@ -81,9 +81,30 @@ public:
 	unsigned busy_reads = 0;
 	// A busy command done now (a chip reset lasts longer than any command).
 	void settle() { if (m_busy.on) table_done(); }
-	void set_counter(u8 port, u8 counter, u64 v) { m_counters[port & 15][counter & 63] = v; }
+	// The counters a port has (0x0f60, STAT_GET): what set_counter() put there,
+	// and what passed() counted since the start: frames that came in or went
+	// out, and their bytes, without the FCS. Which index holds what is from
+	// RTLPlayground's web page (html/app.js; its doc/api.md counts on wrongly
+	// after 38), and was measured on an RTL8372 with 400 pings of known sizes
+	// each way: the octets have the FCS in them, the flexible sets hold every
+	// frame (of up to 9018 bytes at least), all go out by queue 0, and the
+	// chip's own PHYs count the same (the PHY in a module doesn't, so one beside
+	// the chip won't either). Which frames were unicast, multicast or broadcast,
+	// and their sizes, passed() isn't told: those read 0.
+	void set_counter(u8 port, u8 counter, u64 v) { m_counters[port & 15].set[counter & 63] = v; }
+	void passed(unsigned port, bool out, u64 frames, u64 bytes)
+	{
+		m_counters[port & 15].passed[out].frames += frames;
+		m_counters[port & 15].passed[out].bytes += bytes;
+	}
+	// A chip reset does this: after a firmware update an RTL8372's port had
+	// counted 113 frames in 563 s and 64 more in the next 315 s, though the last
+	// power cut was over two hours back and frames had passed since.
+	void clear_counters() { for (auto &c : m_counters) c = {}; }
+	u16 phys = 0;			// the ports with a PHY in the chip
 
 private:
+	u64 counted(unsigned port, u8 counter) const;
 	void table_exec(u32 ctrl);
 	void table_done();
 	struct {
@@ -104,7 +125,10 @@ private:
 	switch_core &m_core;
 	std::array<u32, 4096> m_vlan{};
 	std::vector<l2_entry> m_l2;
-	u64 m_counters[16][64] = {};
+	struct port_counters {
+		u64 set[64] = {};
+		struct { u64 frames = 0, bytes = 0; } passed[2];	// in, out
+	} m_counters[16];
 };
 
 #endif

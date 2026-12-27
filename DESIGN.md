@@ -4,7 +4,7 @@ Status: phases 1-4 built, and of phase 5 (Fabric II) STP's port states, the
 traps, IGMP snooping, loop detection and link aggregation. The switch runs as an OVS bridge
 whose flows are compiled from the chip's state. The CPU port's NIC and the
 firmware's TCP/IP, the web UI, SFP modules and firmware updates all work.
-Still to do: mirroring, meters and counters. See README.md. Where this
+Still to do: mirroring and meters. See README.md. Where this
 page describes something that isn't built, it says so.
 
 ## Goal
@@ -120,7 +120,14 @@ traced. Registers that need behaviour get a handler:
   L2 table, and any others, kept as real tables. The execute bit clears itself,
   and read-back is filled from the table.
 - **Link and port status**: from the PHY model.
-- **MIB counters** (`STAT_*`): read 0. To come: from OVS port and flow stats.
+- **MIB counters** (`STAT_*`): a port's frames and bytes, from OVS's port
+  stats, which rtlsim asks for four times a second, or from the wire with
+  `--nic`. OVS doesn't say which frames were unicast, multicast or broadcast,
+  nor their sizes: those counters read 0, and so do the errors and drops.
+  What comes over a veth isn't always as on a cable: a short frame has no
+  padding, so that it counts for fewer bytes, and what a host with TSO on
+  hands over in one piece, up to 64 KB, is one frame. A chip reset clears
+  the counters.
 - **Reset** (`REG_RESET`, chip reset): resets the CPU; flash and the PHY state persist.
 - **Random number** (`RAND_NUM*`), the seconds counter.
 
@@ -181,7 +188,7 @@ and other switches' loop probes, take the lowest member with a link.
 
 Still to do: mirroring, storm control and rate limits as meters, per-port
 learning off, the learning port state (it learns nothing here), the egress
-tag mode (`VLAN_PORT_EGR_TAG`), counters from OVS stats, and the firmware's
+tag mode (`VLAN_PORT_EGR_TAG`), and the firmware's
 static entries for 01:80:c2:00:00:00. Unknowns: the ageing time register
 (300 s, `--ageing S` for tests), and whether a full L2 table floods (it does
 here).
@@ -414,7 +421,8 @@ turn STP or loop detection on before cabling one.
 4. **Fabric I:** VLAN, PVID, frame types, ingress filter, L2 learn/static/ageing,
    flooding, isolation. Done when the VLAN tests pass and match silicon traces.
 5. **Fabric II:** STP states, traps, IGMP, loop detection and LAG are there;
-   mirroring, meters/storm and counters aren't.
+   mirroring and meters/storm aren't. Of the counters, a port's frames and
+   bytes are.
 6. **Networks:** the topology runner is there, with tests of two switches;
    hybrid with the bench isn't.
 

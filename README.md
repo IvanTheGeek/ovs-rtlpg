@@ -15,8 +15,9 @@ whole thing behaves as a real managed switch with an IP. See
 - The 8051 (MAME's mcs51/DW8051 core) with the RTL837x's code banking.
 - The flash chip (SPI-NOR), so the saved config and firmware updates persist.
 - The switch core: the register handshake, SerDes, SMI/PHY, and the VLAN / L2 /
-  counter tables. A port that the firmware switches off has no link, and
-  neither has what is on it.
+  counter tables. The counters have each port's frames and bytes, but not which
+  frames were multicast or how long they were (`src/sys/tables.h`). A port that
+  the firmware switches off has no link, and neither has what is on it.
 - The CPU-port NIC, the I2C master and SFP modules, and (on PoE boards) an
   RTL8238B PoE-controller stub.
 - The fabric: a compiler from the chip's register state to an OpenFlow flow
@@ -35,7 +36,7 @@ the bench, with the end of RTLPlayground's switch init as a proxy trigger
 it off). Nothing hangs without `--switch-init REG:MASK`, the register write
 that ends the switch init: RTLPlayground's is `632c:1f0000`.
 Registers nobody has modelled are plain storage, and the first access to each
-is logged (`unmodelled reg ...`). Mirroring and the counters are among them.
+is logged (`unmodelled reg ...`). Mirroring's are among them.
 [doc/what-is-modelled.md](doc/what-is-modelled.md) has every part, with how
 sure it is: measured on a switch, taken from the firmware, or assumed.
 
@@ -230,7 +231,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, loop detection, BPDUs, LACP and LLDP, link aggregation, IP multicast, a port's PHY, the VLAN and address tables, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, the port counters, loop detection, BPDUs, LACP and LLDP, link aggregation, IP multicast, a port's PHY, the VLAN and address tables, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -250,6 +251,8 @@ beside this checkout. They use this repository's simulator and libraries
   client that goes away.
 - **`tests/flashbusy`** checks the rule that banked code doesn't run while
   the flash is busy, and **`tests/cov`** the coverage dump.
+- **`tests/counters`** has a port's counters read as a firmware reads them,
+  while frames pass on the wire or by Open vSwitch's count.
 - **`tests/ofp`** stands in for OVS on the OpenFlow connection: which hosts
   stay learned when OVS connects anew.
 - **`tests/fw`** drives a firmware image through control mode

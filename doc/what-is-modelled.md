@@ -37,6 +37,7 @@ logged ("unmodelled").
 | Link aggregation, static and LACP: a group's ports are one link | from the firmware's documents, with real switches (`src/sys/trunk.h`) | The hash that picks the port, so which cable a conversation takes, and the firmware's setting for it |
 | IGMP snooping and IPv4 multicast | measured, RTL8372 and RTL8373 ([igmp-multicast.md](igmp-multicast.md)) | The flood mask for unknown groups, the chip's router ports; IGMPv3 on a switch |
 | Loop detection | the probe and the registers measured, RTL8373 (`src/sys/rldp.h`) | |
+| A port's counters: its frames and bytes, with `--ofp` and `--nic`, from 0 after a chip reset | measured, RTL8372 (`src/sys/tables.h`) | Which frames were unicast, multicast or broadcast, how long they were, errors and drops: all of these read 0 |
 | The CPU's port: ring, CPU tag, DMA, interrupt | from the firmware's driver (`src/sys/nic.h`) | How much the ring holds, the reason in the CPU tag (0 here), whether the chip fills in UDP checksums |
 
 ## Around the chip
@@ -56,8 +57,6 @@ frames go on as if they weren't there:
 - **A port's speed and duplex:** the link stays as it was, at its cable's
   speed and full duplex, and the firmware shows it so.
 - **Mirroring, storm control, rate limits, the longest frame, EEE.**
-
-And the port counters read 0.
 
 What a real switch still has to show, whatever passes here: its speed, its
 timing under load, its links, and that an update is safe to flash

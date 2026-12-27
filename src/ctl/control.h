@@ -118,7 +118,8 @@
 //   stat set <port> <counter> <hex>   ok: MIB counter <counter> (the STAT_GET
 //       index, decimal) of logical <port> holds the 64-bit value <hex>, as the
 //       firmware's STAT_GET reads it (STAT_V_HIGH, STAT_V_LOW). Nothing counts
-//       on its own; a power cut clears them, as a new chip
+//       on its own here, as it does with --ofp and --nic; a chip reset clears
+//       them, and so does a power cut
 //   holds                             ok <n>, then "r <addr> <mask>", "p <phy>.<dev>.<reg>
 //       <mask>", "flash wp" and "reg busy 5cac 1 <n>" for what is held
 //   flash wp on|off                   ok: write protect: write enable (0x06) is

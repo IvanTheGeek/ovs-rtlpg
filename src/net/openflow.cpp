@@ -18,9 +18,9 @@ enum : u8 {
 	OFPT_MULTIPART_REQUEST = 18, OFPT_MULTIPART_REPLY = 19, OFPT_BARRIER_REQUEST = 20, OFPT_BARRIER_REPLY = 21,
 };
 enum : u32 { OFPP_CONTROLLER = 0xfffffffd, OFPP_ANY = 0xffffffff, OFP_NO_BUFFER = 0xffffffff };
-enum : u16 { OFPMP_PORT_DESC = 13, OFPCML_NO_BUFFER = 0xffff };
+enum : u16 { OFPMP_PORT_STATS = 4, OFPMP_PORT_DESC = 13, OFPCML_NO_BUFFER = 0xffff };
 static constexpr u8 OFP_VERSION = 4;
-static constexpr size_t OFP_PORT_LEN = 64;
+static constexpr size_t OFP_PORT_LEN = 64, OFP_PORT_STATS_LEN = 112;
 
 static void put8(std::vector<u8> &v, u8 x) { v.push_back(x); }
 static void put16(std::vector<u8> &v, u16 x) { v.push_back(x >> 8); v.push_back(x); }
@@ -29,6 +29,7 @@ static void put64(std::vector<u8> &v, u64 x) { put32(v, x >> 32); put32(v, x); }
 static void pad(std::vector<u8> &v, size_t n) { v.insert(v.end(), n, 0); }
 static u16 get16(const u8 *p) { return (p[0] << 8) | p[1]; }
 static u32 get32(const u8 *p) { return (u32(get16(p)) << 16) | get16(p + 2); }
+static u64 get64(const u8 *p) { return (u64(get32(p)) << 32) | get32(p + 4); }
 
 // OXM headers (OpenFlow basic class): field << 9 | hasmask << 8 | length
 enum : u32 {
@@ -214,6 +215,7 @@ void of_controller::start()
 	put16(cfg, 0);
 	put16(cfg, OFPCML_NO_BUFFER);
 	send(OFPT_SET_CONFIG, cfg);
+	ask_counts();				// before any flow of ours lets a frame through
 
 	flow all;
 	all.table = 0xff;			// delete everything, in every table
@@ -227,6 +229,18 @@ void of_controller::start()
 	pad(mp, 4);
 	send(OFPT_MULTIPART_REQUEST, mp);
 	send(OFPT_BARRIER_REQUEST, {});
+}
+
+void of_controller::ask_counts()
+{
+	std::vector<u8> m;
+	put16(m, OFPMP_PORT_STATS);
+	put16(m, 0);
+	pad(m, 4);
+	put32(m, OFPP_ANY);
+	pad(m, 4);
+	send(OFPT_MULTIPART_REQUEST, m);
+	m_counts_asked = true;
 }
 
 void of_controller::flow_mod(u8 command, const flow &f)
@@ -347,6 +361,8 @@ void of_controller::poll()
 		at += len;
 	}
 	m_in.erase(m_in.begin(), m_in.begin() + at);
+	if (!m_counts_asked && std::chrono::steady_clock::now() >= m_counts_next)
+		ask_counts();
 }
 
 void of_controller::port(const u8 *p, bool deleted)
@@ -417,6 +433,16 @@ void of_controller::handle(u8 type, u32 xid, const u8 *b, size_t len)
 		if (len >= 8 && get16(b) == OFPMP_PORT_DESC)
 			for (size_t o = 8; o + OFP_PORT_LEN <= len; o += OFP_PORT_LEN)
 				port(b + o, false);
+		if (len >= 8 && get16(b) == OFPMP_PORT_STATS) {
+			// a port, then packets in and out, and bytes in and out
+			for (size_t o = 8; o + OFP_PORT_STATS_LEN <= len; o += OFP_PORT_STATS_LEN)
+				if (u32 const no = get32(b + o); no >= 1 && no <= 10 && port_counts)
+					port_counts(no - 1, {{get64(b + o + 8), get64(b + o + 16)}, {get64(b + o + 24), get64(b + o + 32)}});
+			if (!(get16(b + 2) & 1)) {		// the last part of the reply
+				m_counts_asked = false;
+				m_counts_next = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+			}
+		}
 		break;
 	case OFPT_PORT_STATUS:
 		if (len >= 8 + OFP_PORT_LEN)

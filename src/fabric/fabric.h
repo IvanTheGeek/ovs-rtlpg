@@ -39,6 +39,8 @@ private:
 	std::vector<u32> m_last;
 	u64 m_version = ~0ull;
 	rldp_engine m_rldp;
+	of_controller::port_count m_counts[10];		// the switch's, the last time
+	u16 m_counted = 0;				// ports with a last time
 };
 
 #endif

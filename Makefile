@@ -70,6 +70,7 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	python3 tests/flashbusy/test_busy_control.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/topo/test_topo.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/cov/test_cov.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/counters/test_counters.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/rldp/test_rldp.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/rma/test_rma.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/trunk/test_trunk.py --rtlsim $(BUILD)/rtlsim
