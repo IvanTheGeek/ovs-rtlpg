@@ -6,7 +6,7 @@
 #   /src   the ovs-rtlpg tree (read-only)    /rtlpg  RTLPlayground (headers)
 #   /fw    firmware.bin to build in           /out    where rtlsw.qcow2 goes
 set -eu
-ALPINE=v3.21
+ALPINE=v$(cut -d. -f1,2 /etc/alpine-release)	# the container's own release
 apk add -q build-base linux-headers python3 syslinux mtools dosfstools e2fsprogs sfdisk qemu-img mkinitfs >/dev/null
 
 # rtlsim, for musl

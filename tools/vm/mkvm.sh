@@ -17,6 +17,7 @@ OUT=$TOP/build/vm
 mkdir -p "$OUT"
 cp "$FW" "$OUT/firmware.bin"
 echo "mkvm: firmware $(basename "$FW")"
+[ -d "$RTLPG" ] || { RTLPG=$OUT/no-rtlpg; mkdir -p "$RTLPG"; }	# docker would make it, owned by root
 docker run --rm \
 	-v "$TOP:/src:ro" -v "$RTLPG:/rtlpg:ro" -v "$OUT:/fw:ro" -v "$OUT:/out" \
-	alpine:3.21 sh /src/tools/vm/build-inside.sh
+	"alpine:${ALPINE:-3.24}" sh /src/tools/vm/build-inside.sh
