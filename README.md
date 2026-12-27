@@ -34,7 +34,10 @@ the bench, with the end of RTLPlayground's switch init as a proxy trigger
 it off). Nothing hangs without `--switch-init REG:MASK`, the register write
 that ends the switch init: RTLPlayground's is `632c:1f0000`.
 Registers nobody has modelled are plain storage, and the first access to each
-is logged (`unmodelled reg ...`).
+is logged (`unmodelled reg ...`). Link aggregation, mirroring and the counters
+are among them. [doc/what-is-modelled.md](doc/what-is-modelled.md) has every
+part, with how sure it is: measured on a switch, taken from the firmware, or
+assumed.
 
 ## Build and run
 

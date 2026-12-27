@@ -1,0 +1,64 @@
+# What rtlsim models, and how sure each part is
+
+A test that passes here says that the firmware works with this model of the
+chip. How much that says about a switch depends on the part of the chip the
+test leans on. Each part below is one of these:
+
+- **measured**: a real switch was seen to do it;
+- **from the firmware**: RTLPlayground's code or documents say so, and the
+  firmware works on real switches with it;
+- **assumed**: the likeliest reading, which nobody has checked.
+
+The files named have the details. A register that nothing below models is
+plain storage: a write is kept and has no effect, and the first access is
+logged ("unmodelled").
+
+## The processor and its memory
+
+| Part | How sure | Not modelled, or open |
+|---|---|---|
+| The 8051, at 31.25 M machine cycles a second | MAME's core; `tests/isa` compares its results with the host's | Register accesses, the packet DMA and flash reads take no time, so a real switch is somewhat slower |
+| Code banks | from the firmware (its image builder and loader) | The bank stack at SFR 0xbb: assumed |
+| The flash chip: erase, program, page wrap, ids, a power cut at any step | its datasheet | |
+| Flash times, with `--flash-timing` or `--control` | datasheet, and writes measured on an RTL8373 (`src/sys/flashctl.h`) | Without either option everything is at once |
+| Banked code reads 0 while the flash is busy | measured, RTL8373 | |
+| Values after a reset: port states, loop detection, the trap's port, the longest frame | measured (`seed_chip()`, `src/sys/system.cpp`) | Every other register reads 0 until it is written |
+| A reset before the switch is set up hangs the chip (`--early-reset-hang`) | measured, RTL8373 | Why it hangs isn't known; the end of the firmware's set-up stands in for it |
+
+## Switching
+
+| Part | How sure | Not modelled, or open |
+|---|---|---|
+| VLANs, PVIDs, accepted frame types, ingress filter, isolation | from the firmware | |
+| The L2 table: layout, lookup, walk, flush | from the firmware; deletes and what a read leaves behind measured on an RTL8372 and an RTL8373 | Which addresses share a bucket (the hash isn't the chip's), the 64-entry overflow table, the register for the ageing time (300 s here, `--ageing`) |
+| STP's port states: only a forwarding port passes frames | from the firmware; BPDUs on a blocked port measured, RTL8373 | The learning state learns nothing here |
+| BPDUs, LACP, LLDP: passed on, kept for the CPU, or dropped | from the firmware's documents, most of it measured on an RTL8373 (`src/sys/rma.h`) | LLDP on a blocked port, whether a trapped frame's source is learned |
+| IGMP snooping and IPv4 multicast | measured, RTL8372 and RTL8373 ([igmp-multicast.md](igmp-multicast.md)) | The flood mask for unknown groups, the chip's router ports; IGMPv3 on a switch |
+| Loop detection | the probe and the registers measured, RTL8373 (`src/sys/rldp.h`) | |
+| The CPU's port: ring, CPU tag, DMA, interrupt | from the firmware's driver (`src/sys/nic.h`) | How much the ring holds, the reason in the CPU tag (0 here), whether the chip fills in UDP checksums |
+
+## Around the chip
+
+| Part | How sure | Not modelled, or open |
+|---|---|---|
+| Links: a port is up at the speed it is given (`--link`, or its OVS port) | from the firmware | Negotiation, errors, anything analog |
+| SFP cages: the pins, a module's EEPROM and readings | from the firmware | Writes to a module |
+| The RTL8238B, a PoE controller: takes its firmware image | what the firmware expects of it (`src/sys/rtl8238b.h`) | Everything about power |
+
+## Settings that have no effect here
+
+The firmware takes them, shows them and writes the chip's registers, and
+frames go on as if they weren't there:
+
+- **Link aggregation, static and LACP.** Every port stays a port of its own.
+  Two cables between two switches are a loop, also with a LAG over them on
+  both: one broadcast fills them.
+- **A port switched off** (`port.N.enabled off`), and a port's speed and
+  duplex: the link stays as it was, and frames pass.
+- **Mirroring, storm control, rate limits, the longest frame, EEE.**
+
+And the port counters read 0.
+
+What a real switch still has to show, whatever passes here: its speed, its
+timing under load, its links, and that an update is safe to flash
+([tools/ci/README.md](../tools/ci/README.md), "Fidelity").
