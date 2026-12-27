@@ -227,6 +227,8 @@ beside this checkout. They use this repository's simulator and libraries
   flows, and by the ways around them: forwarded, trapped to the CPU, dropped.
 - **`tests/trunk`** does the same with a trunk group: a frame goes out of one of
   its ports, and never back into it.
+- **`tests/multicast`** follows a stream to an IP multicast group in the table,
+  one that isn't, and one with an entry for a single sender.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 
