@@ -30,7 +30,10 @@ the bench, with the end of RTLPlayground's switch init as a proxy trigger
 (`sys/system.h`; a reset by the loader boots; `--no-early-reset-hang` turns
 it off).
 Registers nobody has modelled are plain storage, and the first access to each
-is logged (`unmodelled reg ...`).
+is logged (`unmodelled reg ...`). Link aggregation, mirroring and the counters
+are among them. [doc/what-is-modelled.md](doc/what-is-modelled.md) has every
+part, with how sure it is: measured on a switch, taken from the firmware, or
+assumed.
 
 ## Build and run
 
