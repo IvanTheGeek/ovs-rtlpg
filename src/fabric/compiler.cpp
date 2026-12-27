@@ -96,7 +96,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	};
 
 	// 0: a port that isn't forwarding takes in only BPDUs, which reach the CPU
-	// (silicon: "BPDUs reach the CPU even on a blocked port"; LACP doesn't).
+	// (silicon: "BPDUs reach the CPU even on a blocked port"; LACP doesn't,
+	// unless it is trapped, below).
 	for (unsigned p : ports) {
 		if (forwarding(p))
 			continue;
