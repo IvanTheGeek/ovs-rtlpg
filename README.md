@@ -1,5 +1,7 @@
 # rtlsim
 
+> This is the branch `ours` of IvanTheGeek's fork: sirmick's `main` with the changes that [OURS.md](OURS.md) lists.
+
 An RTL837x Ethernet switch, simulated by running the real, unmodified
 RTLPlayground firmware on an emulated 8051 and reproducing the switch chip
 around it. The firmware boots to its CLI, serves its web UI, installs firmware

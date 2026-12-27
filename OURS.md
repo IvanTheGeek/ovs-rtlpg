@@ -1,0 +1,36 @@
+# What this branch adds to sirmick's main
+
+The simulator is [sirmick's](https://github.com/sirmick/ovs-rtlpg). This branch, `ours`, is its `main` (`b339f7b`) with
+the changes below. Each is on a branch of its own, so that any of them can go there alone. All start from that `main`,
+but for two that go on top of another change. The last column has the pull requests that are open there.
+
+A firmware test that comes out differently on this branch than on `main` should be explained by a line of this table.
+If none does, the fault is likely ours.
+
+**What the simulated switch does**
+
+| Change | What a test may see | Branch | Pull request |
+|---|---|---|---|
+| Each switch's loop probes carry an ID of its own | two switches joined by one cable no longer report a loop and block it | `rldp-own-id` | [#1](https://github.com/sirmick/ovs-rtlpg/pull/1) |
+| Hosts stay known when Open vSwitch connects anew | they stay in the `l2` table, and their traffic isn't flooded | `l2-stays-on-reconnect` | [#2](https://github.com/sirmick/ovs-rtlpg/pull/2) |
+| A flood buys the firmware no extra time | with `--nic` or `--ofp`, it keeps to real time under load and has less time for each frame | `pace-real-time` | |
+| Many new hosts are learned together | 2,000 at once take 0.01 s, not 6.7 s | `learn-burst`, on top of `l2-stays-on-reconnect` | |
+| After a power cut, the flash's read command is as at the first power-on | SFR `0xb1` reads `0x0b`, not 0 | `powercut-read-command` | |
+
+**Using it**
+
+| Change | Branch | Pull request |
+|---|---|---|
+| `tools/mkboard.py` reads RTLPlayground's `machine/machines.json` | `mkboard-registry` | [#3](https://github.com/sirmick/ovs-rtlpg/pull/3) |
+| Board files for 41 more machines; front ports 5 and 6 put right in ZOERAX_HG0402XG and HASIVO_S600W_4GT_2XGT_SE | `board-files`, on top of `mkboard-registry` | |
+| `--control`: a bad number is an `err` reply, and a client that goes away ends rtlsim with exit code 0 | `control-bad-number` | |
+| Options that can't be right are refused: `--flash-size 0`, `--link x=1g`, `--ageing 70000`, `--early-reset-hang` without `--switch-init`; an image larger than the flash is named | `options-say-so` | |
+| `rtlswitch.py --topo`: a board's module is found for every switch, and a name that is too long is refused | `topo-modules-and-names` | |
+| `tools/mcprobe.py` runs on rtlsim again | `mcprobe-prompt` | |
+| The switch VM is built on Alpine 3.24 | `vm-alpine` | |
+| README: the firmware's default address | `readme-address` | |
+
+`make test` has a test for each but the last two. The firmware tests that go with the first two are on the branch `ours`
+of [IvanTheGeek/rtlpg-tests](https://github.com/IvanTheGeek/rtlpg-tests/tree/ours).
+
+Written and tested with Claude Opus 5.6.
