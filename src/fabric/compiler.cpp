@@ -216,10 +216,11 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		flow drop = d;
 		drop.priority = 90;	// isolated from the ingress port
 		fl.push_back(drop);
-		d.meta = d.meta_mask = 1ull << q;
+		u32 const to = trunk_ports(core, q) & up;	// its port, or those of its trunk group
+		d.meta = d.meta_mask = to ? to & -to : 1u << q;
 		if (q == CPU_PORT)
 			d.actions.push_back({of_action::CONTROLLER});
-		else if (u32 const to = trunk_ports(core, q) & up) {
+		else if (to) {
 			if (untagged(tables.vlan(vid), q))
 				d.actions.push_back({of_action::POP_VLAN});
 			d.actions.push_back(out(to));

@@ -72,6 +72,8 @@ def main():
 
         known = switch(TRUNK, KNOWN)
         check(goes(known, P, MAC) == {((A, B), None)}, f"to an address known on port {A}: out of one of the group's")
+        got = goes(switch({**TRUNK, STATES: 0xfffff & ~(2 << 2 * A)}, KNOWN), P, MAC)
+        check(got == {(B, None)}, f"the same, port {A} blocked by STP: out of port {B} {got}")
         check(goes(known, B, MAC) == set(), f"the same, in on port {B}: nowhere, the group is where it came from")
         learns = [p for p in PORTS if ("learn", 1) in follow(known, p, ALL, src=MAC)]
         check(learns == [p for p in PORTS if p not in (A, B)], f"the address is known on both, and learned anew elsewhere: ports {learns}")
