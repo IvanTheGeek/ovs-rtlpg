@@ -222,7 +222,7 @@ beside this checkout. They use this repository's simulator and libraries
   (`test_control.py`) and the early-reset hang model (`test_early_reset.py`).
 - **`tests/flash`** is the flash model's own test, on the host.
 - **`tests/cpu`** has small programs for the 8051: its timers, asleep and
-  awake, and what else ends a sleep.
+  awake, what else ends a sleep, and the extra interrupts 2 to 5.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 

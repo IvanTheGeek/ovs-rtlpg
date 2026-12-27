@@ -124,12 +124,6 @@ u64 rtl837x_cpu::uart_next() const
 	return t;
 }
 
-void rtl837x_cpu::ext_irq(int n)
-{
-	if (n >= 2 && n <= 5)
-		m_exif |= 1 << (n + 2);
-}
-
 // The extended sources rank below the standard ones at the same priority
 // level, so they are polled after check_irqs() declined to take one.
 bool rtl837x_cpu::take_ext_irq()
@@ -139,6 +133,7 @@ bool rtl837x_cpu::take_ext_irq()
 	u8 const pend = (m_exif >> 4) & m_eie & 0x0f;
 	if (!pend)
 		return false;
+	manage_idle_on_interrupt(pend);		// it ends a sleep, as check_irqs() has it for the others
 	int src = -1, prio = -1;
 	for (int i = 0; i < 4; i++) {
 		if (BIT(pend, i) && int(BIT(m_eip, i)) > prio) {

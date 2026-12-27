@@ -65,6 +65,7 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	python3 tests/cov/test_cov.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/cpu/test_sleep.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/cpu/test_timers.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/cpu/test_interrupts.py --rtlsim $(BUILD)/rtlsim
 ifneq ($(FW_IMAGE),)
 	python3 tests/fw/test_control.py $(FW_IMAGE) $(FWB) --rtlsim $(BUILD)/rtlsim
 ifneq ($(FW_BOOT_IMAGE),)
