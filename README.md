@@ -94,7 +94,7 @@ behind its switch's name; `NAME CMD` goes to one switch's CLI, and
 
 ## As a VM
 
-    make vm                 # build/vm/rtlsw.qcow2 (Alpine, ~54 MB)
+    make vm                 # build/vm/rtlsw.qcow2 (Alpine, ~60 MB)
     make -C ../rtlpg-tests vm       # boot it under QEMU, no root (~15 s; rtlpg-tests)
 
 `make vm` builds a small VM that boots into the switch: rtlsim running the
