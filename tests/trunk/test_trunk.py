@@ -91,9 +91,9 @@ def main():
             def leaves():
                 return sorted(p for _, p, _ in sim.nic_read())
 
-            def cpu_sends(pmask=None):
-                """A broadcast of the CPU's: switched, or for the ports of a mask, in the CPU tag behind the MACs"""
-                f = b"\xff" * 6 + b"\x02\0\0\0\0\x99" + (b"" if pmask is None else b"\x88\x99\x04\0\0\0" + pmask.to_bytes(2, "big")) + b"\x88\xb5"
+            def cpu_sends(pmask=None, to=ALL):
+                """A frame of the CPU's: switched, or for the ports of a mask, in the CPU tag behind the MACs"""
+                f = bytes.fromhex(to.replace(":", "")) + b"\x02\0\0\0\0\x99" + (b"" if pmask is None else b"\x88\x99\x04\0\0\0" + pmask.to_bytes(2, "big")) + b"\x88\xb5"
                 f = f.ljust(64, b"\0")
                 for s, v in zip((0xa2, 0xa3, 0xa0), (0x78, 0x90, 1)):		# CPU_TX_CURR_PKT
                     sim.poke(f"s:{s:#x}", [v])
@@ -112,9 +112,13 @@ def main():
             check(got == [3, 4, 5, A, 8], f"the CPU's broadcast: out of port {A}, not {B} {got}")
             got = cpu_sends(1 << A | 1 << B)
             check(got == [A, B], f"the CPU's frame for ports {A} and {B}: out of both {got}")
+            for r in KNOWN:
+                reg(*r)
+            got = cpu_sends(to=MAC)
+            check(got == [A], f"the CPU's frame to an address known on port {A}: out of it {got}")
             sim.link(A, False)
-            got = cpu_sends()
-            check(got == [3, 4, 5, B, 8], f"port {A}'s cable pulled: the broadcast takes port {B} {got}")
+            got = cpu_sends(), cpu_sends(to=MAC)
+            check(got == ([3, 4, 5, B, 8], [B]), f"port {A}'s cable pulled: the broadcast takes port {B}, and so does the other {got}")
             sim.link(A)
             probe = b"\xff" * 6 + b"\x00\xe0\x4c\0\0\0" + b"\x88\x99\x23" + b"\x01\x02\x03\x04\x05\x06" + b"\0" * 39
             for port, want in ((P, [3, 5, A, 8]), (B, [3, 4, 5, 8])):
