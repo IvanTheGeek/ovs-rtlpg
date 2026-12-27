@@ -431,6 +431,7 @@ int main(int argc, char **argv)
 	auto sysp = make_system(std::move(flash));
 	if (!sysp)
 		return 1;
+	signal(SIGPIPE, SIG_IGN);	// a peer or client that goes away is an error to handle, not an end
 	if (control.path) {
 		if (nic_path || ofp_path || powercut_after >= 0) {
 			fprintf(stderr, "rtlsim: --control takes no --nic, --ofp or --powercut-after\n");
@@ -460,7 +461,6 @@ int main(int argc, char **argv)
 		fprintf(stderr, "rtlsim: %s\n", e.what());
 		return 1;
 	}
-	signal(SIGPIPE, SIG_IGN);
 	if (wire) {
 		if (sys.link(nic_port) == rtl837x_system::LINK_DOWN)
 			sys.set_link(nic_port, 2);
