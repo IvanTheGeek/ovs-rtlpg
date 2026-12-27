@@ -33,4 +33,7 @@ If none does, the fault is likely ours.
 `make test` has a test for each but the last two. The firmware tests that go with the first two are on the branch `ours`
 of [IvanTheGeek/rtlpg-tests](https://github.com/IvanTheGeek/rtlpg-tests/tree/ours).
 
+Our changes are under the same MIT license as the rest ([LICENSE](LICENSE)). `third_party/mame/`, which we don't change,
+stays under its own, BSD-3-Clause.
+
 Written and tested with Claude Opus 5.6.
