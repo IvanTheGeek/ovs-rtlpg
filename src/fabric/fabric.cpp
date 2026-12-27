@@ -1,6 +1,5 @@
 // fabric.cpp - see fabric.h.
 #include "fabric/fabric.h"
-#include "sys/rma.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -31,11 +30,10 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 			return;
 		}
 		if (table != TABLE_LEARN) {
-			// Table 0 tags every frame, so an untagged one is a trap that
-			// popped the tag to keep the ingress format (compiler.cpp). A
-			// reserved address's trap takes a tagged one as it came, too.
-			bool const as_is = n < 14 || f[12] != 0x81 || f[13] != 0x00 ||
-					   (table != TABLE_FLOOD && rma_fate(m_sys.core(), port, f, n) == rma::TRAP);
+			// Table 0 hands up what the chip traps, as it came in. It tags
+			// every frame it passes on, so an untagged one is a later trap
+			// that popped the tag to keep the ingress format (compiler.cpp).
+			bool const as_is = table == TABLE_CLASSIFY || n < 14 || f[12] != 0x81 || f[13] != 0x00;
 			m_sys.nic().receive(port, f, n, as_is);
 			return;
 		}
