@@ -145,18 +145,32 @@ bytes) answers on the cage's I2C bus. `tools/mksfp.py` writes one
 | `--board FILE` | the board (above) |
 | `--image FW` | initial flash contents (or the whole of it, in memory) |
 | `--cycles N` | run N machine cycles, or `0` for no limit |
+| `--realtime`, `--no-realtime` | hold the firmware's clock to the wall clock while a peer is connected, or don't (on with `--nic` and `--ofp`) |
 | `--link P=SPEED` | plug a cable into physical port P (`10m` `100m` `1g` `2g5` `5g` `10g` `down`) |
 | `--nic PATH --nic-port N` | wire physical port N to the CPU over a socket |
+| `--nic-rx-ring BYTES` | how much the CPU port's receive ring holds (`--control`: 10240; else what the firmware programs) |
 | `--ofp PATH` | act as the OpenFlow controller of an OVS bridge on PATH |
+| `--ageing S` | how long a learned address stays, 0-65535 seconds (300) |
 | `--sfp SLOT=FILE` | a module in an SFP cage |
+| `--rtl8238b-e8 N`, `--rtl8238b-alt-arm`, `--rtl8238b-dump FILE` | a PoE board's controller: the chip type it reports, arming only by the firmware's other sequence, and a file for each image it takes |
 | `--control SOCKET` | a test drives the clock over a socket (below) |
 | `--map FILE` / `--check-banks MAP` | symbols, for `--control`; report constants read through the wrong code bank |
-| `--flash-timing` | make flash erases/programs take their real time |
-| `--early-reset-hang --switch-init REG:MASK` | a chip reset before that write hangs the chip, as an RTL8373 did (`--control` has the first on; without the second nothing hangs) |
-| `--trace`, `--trace-sfr`, `--trace-reg`, `--trace-flash`, `--trace-nic`, `--trace-i2c`, `--trace-of`, `--trace-reset` | trace output on stderr |
+| `--flash-timing`, `--no-flash-timing` | make flash erases/programs take their real time, or don't (on with `--control`) |
+| `--check-flash-busy` | report code or data read from the flash while it erases or programs (on with `--control`) |
+| `--powercut-after N` | cut the power at the flash's next erase or program after N of them |
+| `--flash-ops FILE` | log each erase and program |
+| `--flash-secreg FILE` | what the flash chip's security registers hold |
+| `--early-reset-hang --switch-init REG:MASK`, `--no-early-reset-hang` | a chip reset before that write hangs the chip, as an RTL8373 did, or doesn't (`--control` has the first on; without the second nothing hangs) |
+| `--trace`, `--trace-sfr`, `--trace-reg`, `--trace-flash`, `--trace-nic`, `--trace-i2c`, `--trace-of`, `--trace-pse`, `--trace-reset` | trace output on stderr |
 | `--print-flows` | print the compiled flow set at exit |
 | `--stats`, `--quiet` | summary counters; suppress the "unmodelled" log |
 | `--cov FILE` | write which instructions ran, for `tools/cov_report.py` |
+
+rtlsim exits with 0 when the program halts or the test client is done, 1 on an
+option it can't use, 2 when the cycles run out, 3 when stdin closes after
+input, 4 on a finding of `--check-banks`, 5 on a power cut, 6 on one of
+`--check-flash-busy`, and 7 when a reset hung the chip. The head of
+`src/main.cpp` has more on each option.
 
 `--ofp PATH` makes rtlsim the controller of an OVS bridge
 (`ovs-vsctl set-controller BR unix:PATH`, `fail_mode=secure`): OpenFlow port N

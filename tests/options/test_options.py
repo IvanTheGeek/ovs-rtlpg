@@ -7,8 +7,10 @@ Each of the BAD ends rtlsim with exit code 1 and a line that says what is
 wrong, each of the GOOD runs. An image larger than the flash runs too, with
 a line on what is left out: a full dump may be meant for a larger chip.
 The image is an endless loop: no firmware.
+
+The README's table has every option that rtlsim's usage line does.
 """
-import argparse, os, subprocess, sys, tempfile
+import argparse, os, re, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 IMAGE = b"\x00\x40" + b"\x00\x80\xfd"		# the header; nop, sjmp to the nop
@@ -47,6 +49,11 @@ def main():
         for o in GOOD:
             rc, err = run(image, o)
             check(rc == 2 and not err, f"{o}: runs{': ' + err[:120] if err else ''}")
+        usage = set(re.findall(r"--[a-z][a-z0-9-]*", run(image, "--no-such-option")[1]))
+        with open(os.path.join(HERE, "../../README.md")) as f:
+            table = set(re.findall(r"--[a-z][a-z0-9-]*", "".join(l for l in f if l.startswith("|"))))
+        check(len(usage) > 30 and usage <= table,
+              f"README.md's table has all of rtlsim's {len(usage)} options{', but not ' + ' '.join(sorted(usage - table)) if usage - table else ''}")
         rc, err = run(big)
         check(rc == 2 and "524289 bytes" in err, f"an image a byte too large: runs, {err[:120] or 'nothing said'}")
     print("test_options: " + ("ALL PASS" if not failures else f"{failures} FAILED"))
