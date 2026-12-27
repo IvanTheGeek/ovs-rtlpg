@@ -43,7 +43,6 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 				fprintf(stderr, "FAB: learned %02x:%02x:%02x:%02x:%02x:%02x VLAN %u on port %u\n",
 					f[6], f[7], f[8], f[9], f[10], f[11], vid, port);
 		}
-		update();
 	};
 	m_of.flow_removed = [this](const flow &fl) {
 		if (fl.table != TABLE_LEARN || !fl.has_src || fl.in_port < 1)
@@ -55,7 +54,6 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 					fl.src[0], fl.src[1], fl.src[2], fl.src[3], fl.src[4], fl.src[5],
 					fl.vlan_vid & 0xfff, fl.in_port - 1);
 		}
-		update();
 	};
 }
 
