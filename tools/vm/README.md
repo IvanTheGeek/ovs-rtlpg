@@ -1,7 +1,7 @@
 # rtlsw.qcow2: one simulated switch as a small VM
 
 `make vm` (`tools/vm/mkvm.sh [FIRMWARE.bin]`) builds `build/vm/rtlsw.qcow2`:
-Alpine 3.21 (~54 MB), booting in a few seconds into an RTL837x switch. That's
+Alpine 3.24 (~60 MB), booting in a few seconds into an RTL837x switch. That's
 rtlsim running the RTLPlayground firmware, as the OpenFlow controller of an
 OVS bridge (kernel datapath) over the VM's NICs. It also builds
 `build/vm/rtlsw-data.qcow2`, an empty data disk. The build runs in an alpine
