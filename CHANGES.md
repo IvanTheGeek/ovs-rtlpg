@@ -38,8 +38,16 @@ none does, the fault is likely in this branch.
 | [doc/what-is-modelled.md](doc/what-is-modelled.md): every part of the chip, and how sure its model is | `doc-how-sure`, on top of `design-what-is-built` | |
 | DESIGN.md and doc/igmp-multicast.md say what is built, not what was planned | `design-what-is-built`, on top of `trap-reserved-frames` | |
 
-`make test` has a test for each, but for the VM and the last three. The firmware tests that go with some of them are in
-[IvanTheGeek/rtlpg-tests](https://github.com/IvanTheGeek/rtlpg-tests), on its branch of the same name.
+**Tests for what was there already**
+
+| Change | Branch | Pull request |
+|---|---|---|
+| `tests/chip`: the VLAN and address tables, the flash's commands, and where the CPU's frames go | `chip-tests` | |
+| `tests/multicast`: where an IP multicast stream goes | `multicast-tests`, on top of `trunk-groups` | |
+
+`make test` has a test for each change, but for the VM and the last three under "Using it". The firmware tests that go
+with some of them are in [IvanTheGeek/rtlpg-tests](https://github.com/IvanTheGeek/rtlpg-tests), on its branch of the
+same name.
 
 Our changes are under the same MIT license as the rest ([LICENSE](LICENSE)). `third_party/mame/`, which we don't change,
 stays under its own, BSD-3-Clause.
