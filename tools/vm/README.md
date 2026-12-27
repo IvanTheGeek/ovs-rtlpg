@@ -25,7 +25,7 @@ container (Docker) and needs no root.
   across boots. rtlsim writes flash changes back within 50 ms, so even a
   killed VM keeps them. `rtlsw.conf` and `firmware.bin` on that disk work as
   the `-fw_cfg` ones do.
-- **The switch's address** is the firmware's (192.168.2.2 unless its config
+- **The switch's address** is the firmware's (192.168.10.247 unless its config
   says otherwise), reachable through any front port, as on silicon.
 
 ```
