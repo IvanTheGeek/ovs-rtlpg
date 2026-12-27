@@ -93,9 +93,11 @@ void rtl837x_system::seed_chip()
 	m_core.set_reg(0x0010, m_id.uuid);
 	m_core.set_reg(0x0014, m_id.lot_no);
 	// Reset values measured on the 8x (RTL8373): MSTP_STATES all forwarding;
+	// EXT_CPU_CTRL naming no port, so that a trap goes nowhere (sys/rma.h);
 	// the RLDP block (loop detection) off, compare-ID on, 8/8 retries,
 	// 2000/2000 ms periods, every port probing.
 	m_core.set_reg(0x5310, 0x000fffff);
+	m_core.set_reg(0x6724, 0x0000000f);
 	m_core.set_reg(0x106c, 0x00000004);
 	m_core.set_reg(0x1070, 0x00000808);
 	m_core.set_reg(0x1074, 0x07d007d0);

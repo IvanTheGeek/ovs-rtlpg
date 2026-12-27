@@ -1,5 +1,6 @@
 // compiler.cpp - see compiler.h.
 #include "fabric/compiler.h"
+#include "sys/rma.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -182,6 +183,18 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	miss.goto_table = TABLE_FLOOD;
 	fl.push_back(miss);
 
+	// A trap: what `t` matches goes to the CPU alone, as it came in, so without
+	// the tag table 0 pushed on an untagged frame.
+	auto trap = [&fl](flow t) {
+		t.actions.push_back({of_action::CONTROLLER});
+		fl.push_back(t);
+		t.priority++;
+		t.meta = t.meta_mask = META_UNTAGGED;
+		t.vlan_vid = t.vlan_mask = flow::VID_PRESENT;	// pop_vlan needs it in the match
+		t.actions.insert(t.actions.begin(), {of_action::POP_VLAN});
+		fl.push_back(t);
+	};
+
 	// IGMP snoop: with `igmp on` the chip traps IGMP to the CPU, which forwards
 	// it (RTLPlayground #904). Trap IGMP (IP proto 2) to the controller above
 	// the unicast entries, so a multicast IGMP frame reaches the firmware with
@@ -206,13 +219,27 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		flow t = make(TABLE_L2, 150);
 		t.eth_type = ETH_P_IP;
 		t.ip_proto = IPPROTO_IGMP;
-		t.actions.push_back({of_action::CONTROLLER});
-		fl.push_back(t);
-		t.priority = 151;
-		t.meta = t.meta_mask = META_UNTAGGED;
-		t.vlan_vid = t.vlan_mask = flow::VID_PRESENT;	// pop_vlan needs it in the match
-		t.actions.insert(t.actions.begin(), {of_action::POP_VLAN});
-		fl.push_back(t);
+		trap(t);
+	}
+
+	// The reserved multicast addresses the firmware has the chip trap or drop
+	// (sys/rma.h). A trap is here, past table 1, so the source is learned; what
+	// a port's frame types or VLAN filter turn away is trapped in table 0.
+	for (auto &r : RESERVED_MACS) {
+		rma const act = rma_action(core, r);
+		if (act == rma::FORWARD)
+			continue;
+		flow f = make(TABLE_CLASSIFY, act == rma::DROP ? 270 : 90);
+		f.has_dst = true;
+		f.dst = {0x01, 0x80, 0xc2, 0x00, 0x00, r.last};
+		if (act == rma::TRAP) {
+			flow t = f;
+			t.table = TABLE_L2;
+			t.priority = 160;
+			trap(t);
+			f.actions.push_back({of_action::CONTROLLER});
+		}
+		fl.push_back(f);
 	}
 
 	// 3: flood, once per VLAN and isolation mask that some port has
@@ -250,8 +277,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	// member mask (RTLPlayground's non-IPMC_USES_L3MC path, entry_to_l2mc;
 	// LUT_IPMC_HASH clear) - goes to the entry's members in that VLAN only, tagged and
 	// untagged as table 3 does, within the isolation mask; an empty set drops.
-	// Only 01:00:5e (IPv4 multicast): the static 01:80:c2 link-local entries
-	// RTLPlayground installs are not modelled yet.
+	// Only 01:00:5e (IPv4 multicast): the static entries RTLPlayground installs
+	// for 01:80:c2:00:00:00, for a chip that forwards it, are not modelled yet.
 	bool const ip_lookup = core.reg(L2_CTRL) & L2_CTRL_LUT_IPMC_HASH;
 	for (auto &e : tables.l2()) {
 		if (ip_lookup || !e.present || switch_tables::is_l3mc(e))

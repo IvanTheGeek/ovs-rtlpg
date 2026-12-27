@@ -120,6 +120,7 @@
 // the program broke the flash busy rule (--check-flash-busy), 7 when a chip
 // reset hung the chip (--early-reset-hang).
 #include "sys/system.h"
+#include "sys/rma.h"
 #include "ctl/control.h"
 #include "net/stream.h"
 #include "net/openflow.h"
@@ -514,7 +515,11 @@ int main(int argc, char **argv)
 		if (stdin_open && sys.uart_idle())
 			stdin_open = pump_stdin(sys);
 		if (wire)
-			wire->poll([&](const u8 *f, size_t n) { sys.nic().receive(nic_port, f, n); });
+			wire->poll([&](const u8 *f, size_t n) {
+				rma const fate = rma_fate(sys.core(), nic_port, f, n);
+				if (fate != rma::DROP)
+					sys.nic().receive(nic_port, f, n, fate == rma::TRAP);
+			});
 		if (ofp) {
 			ofp->poll();
 			fab->update();
