@@ -20,6 +20,7 @@ none does, the fault is likely in this branch.
 | A trunk group (LAG), static or by LACP, is one link | two cables between two switches are no loop anymore; a Linux bond gets a broadcast once; either cable can be pulled; a CPU's frame for a port without a link is counted as dropped | `trunk-groups`, on top of `trap-reserved-frames` | |
 | A port that the firmware switches off has no link, at either end | `port N off` takes the port down on Open vSwitch, so that a host or switch on it sees its cable go; as the firmware starts, every copper port is down for a moment; with `--nic` the wire is dead meanwhile | `port-off` | |
 | A copper port's PHY has the link's speed and duplex | the web page and the CLI no longer show every copper port as half duplex, nor LLDP to the neighbour; before the object model, `port N show` has the right speed, or that the link is down | `phy-status`, on top of `port-off` | |
+| The firmware's clock keeps time while the processor sleeps | it ran 0.4 % slow asleep, about 1 s in 5 minutes with RTLPlayground's firmware; `--control` was exact before | `sleep-keeps-time` | |
 
 **Using it**
 
@@ -44,6 +45,7 @@ none does, the fault is likely in this branch.
 |---|---|---|
 | `tests/chip`: the VLAN and address tables, the flash's commands, and where the CPU's frames go | `chip-tests` | |
 | `tests/multicast`: where an IP multicast stream goes | `multicast-tests`, on top of `trunk-groups` | |
+| `tests/cpu`: the 8051's timers to the cycle, asleep and awake, and its extra interrupts. Two faults in what RTLPlayground doesn't use are fixed with it: a split Timer 0 stood still in a sleep, and an extra interrupt didn't end one | `cpu-tests`, on top of `sleep-keeps-time` | |
 
 `make test` has a test for each change, but for the VM and the last three under "Using it". The firmware tests that go
 with some of them are in [IvanTheGeek/rtlpg-tests](https://github.com/IvanTheGeek/rtlpg-tests), on its branch of the
