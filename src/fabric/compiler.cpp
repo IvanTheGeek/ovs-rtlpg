@@ -82,6 +82,19 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		bpdu.actions.push_back({of_action::CONTROLLER});
 		fl.push_back(bpdu);
 	}
+	// 0: the reserved multicast addresses that the firmware has the chip trap
+	// or drop (sys/rma.h), from any port and before anything else.
+	for (auto &r : RESERVED_MACS) {
+		rma const act = rma_action(core, r);
+		if (act == rma::FORWARD)
+			continue;
+		flow f = make(TABLE_CLASSIFY, 270);
+		f.has_dst = true;
+		f.dst = {0x01, 0x80, 0xc2, 0x00, 0x00, r.last};
+		if (act == rma::TRAP)
+			f.actions.push_back({of_action::CONTROLLER});
+		fl.push_back(f);
+	}
 	// 0: with loop detection on, every RLDP probe goes to the chip's RLDP
 	// engine (fabric.cpp), from any port, a blocked one too: the engine keeps
 	// probing through a port the firmware blocked.
@@ -183,18 +196,6 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	miss.goto_table = TABLE_FLOOD;
 	fl.push_back(miss);
 
-	// A trap: what `t` matches goes to the CPU alone, as it came in, so without
-	// the tag table 0 pushed on an untagged frame.
-	auto trap = [&fl](flow t) {
-		t.actions.push_back({of_action::CONTROLLER});
-		fl.push_back(t);
-		t.priority++;
-		t.meta = t.meta_mask = META_UNTAGGED;
-		t.vlan_vid = t.vlan_mask = flow::VID_PRESENT;	// pop_vlan needs it in the match
-		t.actions.insert(t.actions.begin(), {of_action::POP_VLAN});
-		fl.push_back(t);
-	};
-
 	// IGMP snoop: with `igmp on` the chip traps IGMP to the CPU, which forwards
 	// it (RTLPlayground #904). Trap IGMP (IP proto 2) to the controller above
 	// the unicast entries, so a multicast IGMP frame reaches the firmware with
@@ -219,27 +220,13 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		flow t = make(TABLE_L2, 150);
 		t.eth_type = ETH_P_IP;
 		t.ip_proto = IPPROTO_IGMP;
-		trap(t);
-	}
-
-	// The reserved multicast addresses the firmware has the chip trap or drop
-	// (sys/rma.h). A trap is here, past table 1, so the source is learned; what
-	// a port's frame types or VLAN filter turn away is trapped in table 0.
-	for (auto &r : RESERVED_MACS) {
-		rma const act = rma_action(core, r);
-		if (act == rma::FORWARD)
-			continue;
-		flow f = make(TABLE_CLASSIFY, act == rma::DROP ? 270 : 90);
-		f.has_dst = true;
-		f.dst = {0x01, 0x80, 0xc2, 0x00, 0x00, r.last};
-		if (act == rma::TRAP) {
-			flow t = f;
-			t.table = TABLE_L2;
-			t.priority = 160;
-			trap(t);
-			f.actions.push_back({of_action::CONTROLLER});
-		}
-		fl.push_back(f);
+		t.actions.push_back({of_action::CONTROLLER});
+		fl.push_back(t);
+		t.priority = 151;
+		t.meta = t.meta_mask = META_UNTAGGED;
+		t.vlan_vid = t.vlan_mask = flow::VID_PRESENT;	// pop_vlan needs it in the match
+		t.actions.insert(t.actions.begin(), {of_action::POP_VLAN});
+		fl.push_back(t);
 	}
 
 	// 3: flood, once per VLAN and isolation mask that some port has
