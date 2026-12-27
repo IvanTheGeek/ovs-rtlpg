@@ -18,7 +18,9 @@ With the images the Makefile builds (busy_bad.bin, busy_good.bin):
   a 4-byte program and 15 µs after a 1-byte one, plus at most a poll; the
   bytes are written.
 - A power cut 20 ms into the 30 ms erase of a sector full of a pattern
-  leaves it erased up to about two thirds, and the rest as it was.
+  leaves it erased up to about two thirds, and the rest as it was. The
+  controller's read command (CMD_R, SFR 0xb1) is FREAD again, as at the
+  first power-on.
 """
 import argparse, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -92,14 +94,17 @@ def main():
     data[SECTOR:SECTOR + 0x1000] = pattern
     open(flash, "wb").write(data)
     with Sim(flash=flash, map=mp, rtlsim=a.rtlsim, args=["--quiet"]) as sim:
+        first = sim.peek("s:0xb1", 1)
         t0 = sim.run_until_pc("wait_idle", max_ms=100)
         sim.run(20)
         sim.powercut()
+        again = sim.peek("s:0xb1", 1)
         after = sim.peek(f"b{(SECTOR - 0x4000) // 0xc000 + 1}:0x4000", 0x1000)
     os.unlink(flash)
     done = next((i for i, b in enumerate(after) if b != 0xff), len(after))
     check(2600 < done < 2900 and after[done:] == pattern[done:],
           f"a power cut 20 ms into the 30 ms erase leaves it done in part: {done} of 4096 bytes erased (2/3), the rest as it was")
+    check(first == again == b"\x0b", f"the read command is {first.hex()} at the first power-on, {again.hex()} after the cut")
     print("test_busy_control: " + ("ALL PASS" if not failures else f"{failures} FAILED"))
     return 1 if failures else 0
 

@@ -127,6 +127,7 @@ void flash_controller::begin_op(char kind, u32 addr, u32 len, u64 cycles)
 void flash_controller::power_on(u64 cut)
 {
 	std::fill(std::begin(m_sfr), std::end(m_sfr), 0);
+	m_sfr[CMD_R] = 0x0b;	// FREAD, as at the first power-on
 	m_wel = false;
 	if (timing && cut < m_busy_until && m_op.end > m_op.start && m_op.before.size() == m_op.len) {
 		// done up to the share of its time that had passed
