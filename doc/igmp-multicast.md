@@ -3,17 +3,21 @@
 Goal: model enough of the RTL837x multicast path that IGMP snooping (and
 RTLPlayground PR #904's forwarding behaviour) is observable on the virtual
 fabric — a crafted IGMP exchange across two cabled switches forwards queries,
-tracks a querier port, and prunes a multicast stream to its members. Today the
-fabric compiler skips all of this (`src/fabric/compiler.cpp`:
-`// multicast entries: IGMP, later`), and the table engine doesn't even capture
-the entries, so there is nothing to forward.
+tracks a querier port, and prunes a multicast stream to its members.
+
+That is built: the IGMP trap, the group entries, by IP or by MAC, and what a
+port does with an unknown group. rtlpg-tests's `net/test_igmp.py` holds it to
+what real switches did, and `net/test_igmp_gaps.py` compares the firmware's
+snooping with a Linux bridge's. Not modelled: the flood mask for unknown
+groups and the chip's own router-port mask (both below). Not tested yet:
+snooping across two switches.
 
 ## What the firmware actually does (findings)
 
 - **It uses L3 multicast, not L2.** `rtl837x_igmp.c` defines `IPMC_USES_L3MC`
   unconditionally, so multicast forwarding is keyed on **(source IP, dest IP)**
-  with a port mask, not on the group MAC. The `mac[0] & 1` branch in the
-  compiler is for the L2MC path this firmware never takes.
+  with a port mask, not on the group MAC. The other way, L2MC entries by
+  group MAC while `LUT_IPMC_HASH` is clear, is modelled too.
 
 - **L3MC entries live in the ordinary L2 table (TBL type 4).** `entry_to_l3mc()`
   fills `TBL_DATA_IN_A/B/C` and commits with `TBL_CTRL` type `TBL_L2_UNICAST`
@@ -34,11 +38,6 @@ the entries, so there is nothing to forward.
     - `C[7:0]` = `pmask >> 2`
   - So the 10-bit **member mask** = `((B >> 30) & 3) | ((C & 0xff) << 2)`, and
     **DIP** = `{ 0xE0 | (B>>24 & 0xf), B>>16 & 0xff, B>>8 & 0xff, B & 0xff }`.
-
-- **The sim gap.** `switch_tables::table_exec` (index write) sets
-  `e->present = (DATA_IN_B >> 29) & 1`. L3MC sets bit 28, not 29, so the entry
-  is dropped on the floor. `key()`/`port()` also decode every entry as a
-  unicast MAC.
 
 ## Measured on silicon (2026-11-16)
 
@@ -93,7 +92,9 @@ rtlsim to the same table. What it showed, and what the model does about it:
   member - the VLAN-1 member gets nothing, exactly like the flood baseline
   (switch-bench, 2026-11-17). The compiler already emits the forwarding flow
   per VLAN with `member(vl, p)`, so the sim matches; confirmed on rtlsim (veths).
-- Not measured yet: IGMPv3, and #904's forwarding (build #904 and rerun the oracle).
+- #904's forwarding was measured on the 8x (RTL8373), 2026-12-02: with no
+  querier known it clears `LUT_IPMC_HASH`, and every group floods, a joined
+  one too (`mc_oracle.py`, `SILICON`). Not measured yet: IGMPv3.
 
 ## The oracle for correct snooping: a Linux bridge (2026-11-16)
 
@@ -133,53 +134,27 @@ differences:
    RFC 4541.
 Pre-#904 firmware fails the control plane too (forwards no IGMP at all).
 
-## Registers to model (switch_core)
+## The registers, and the flows they become
 
-The compiler must know snooping is on and where unknown multicast floods:
+| reg | addr | meaning | here |
+|---|---|---|---|
+| `RTL837X_IGMP_PORT_CFG` | 0x52a0 + 4*p | per port: `IGMP_PROTOCOL_ENABLE`, `IGMP_FLOOD` vs `IGMP_TRAP` | once any port traps, IGMP goes to the CPU |
+| `RTL837X_IPV4_PORT_MC_LM_ACT` | 0x4f78 | per port, 2 bits: what an unknown group does | flood, drop and trap; "to the router ports" floods |
+| `RTL837X_L2_CTRL` bit `LUT_IPMC_HASH` | 0x5350 | groups looked up by IP, else by MAC | yes |
+| `RTL837X_IGMP_ROUTER_PORT` | 0x529c | static router-port mask | stored only |
+| `RTL837X_IGMP_TRAP_CFG` | 0x50bc | trap config | stored only |
+| `RTL837X_IPV4_UNKN_MC_FLD_PMSK` | 0x5368 | flood mask for unknown IPv4 MC | stored only: a flood goes to the VLAN's members |
 
-| reg | addr | meaning |
-|---|---|---|
-| `RTL837X_IGMP_PORT_CFG` | 0x52a0 + 4*p | per port: `IGMP_PROTOCOL_ENABLE`, `IGMP_FLOOD` vs `IGMP_TRAP` |
-| `RTL837X_IGMP_ROUTER_PORT` | 0x529c | static router-port mask |
-| `RTL837X_IGMP_TRAP_CFG` | 0x50bc | trap config |
-| `RTL837X_IPV4_UNKN_MC_FLD_PMSK` | 0x5368 | flood mask for unknown IPv4 MC |
-| `RTL837X_L2_CTRL` bit `LUT_IPMC_HASH` | 0x5350 | IPMC hashing on |
+The flows are in table 2 (`src/fabric/compiler.cpp`), above the unicast ones:
 
-These are "unmodelled reg" today; switch_core just needs to retain their last
-written value for `core.reg()` to read (the engine already stores most regs).
-
-## Compiler extensions (fabric/compiler.cpp + flow/openflow)
-
-1. **L3 match fields.** `struct flow` only matches eth src/dst, VLAN, in_port.
-   Add `eth_type`, `ip_proto`, and `ipv4_src`/`ipv4_dst` (+ masks), and emit the
-   OXM fields in `openflow.cpp`. This is the main plumbing.
-2. **IGMP-trap flow.** When a port has `IGMP_TRAP`, match `eth_type=IP,
-   ip_proto=2` → `CONTROLLER`, preserving `in_port` and the VLAN tag, at a
-   priority above flood. That delivers queries/reports/leaves to the firmware,
-   whose #904 handler then packet-outs the forwarded copies.
-3. **IPMC-forwarding flow.** For each captured L3MC entry emit: match
-   `eth_type=IP, ipv4_dst=DIP` (and `ipv4_src=SIP` when SIP≠0, else wildcard),
-   in the entry's VLAN → output the member-mask ports (tag/untag per the VLAN
-   entry), minus STP-blocked. Prunes the stream to members.
-4. **Unknown-MC flood.** `RTL837X_IPV4_UNKN_MC_FLD_PMSK` → flood unmatched IPv4
-   multicast to that mask (the firmware's default is all member ports).
-
-STP: PR #904 excludes blocked ports; the member mask the firmware programs
-already reflects that for CPU-driven sends, but the IPMC data flow should also
-drop blocked ports (reuse whatever port-state source table 3 flood uses).
-
-## Plan / phases
-
-1. **switch_tables**: capture L3MC entries (valid on bit 28 or 29) and expose a
-   decoder — `is_l3mc(e)`, `l3mc_sip/dip(e)`, `l3mc_mask(e)`. Leave unicast
-   decoding untouched. *(started here)*
-2. **switch_core**: retain the IGMP registers above.
-3. **flow/openflow**: add the L3 match fields.
-4. **compiler**: trap flow + IPMC forwarding flow + unknown-MC flood.
-5. **tests**: fabric goldens for the new flows, and a 2-switch topo test with a
-   querier guest and member guests that watches a stream get pruned — the first
-   real multi-switch multicast test. Cross-check against `test_igmp.c`'s
-   expectations in RTLPlayground.
+1. **The IGMP trap** (priority 150, 151): IP protocol 2 goes to the CPU, with
+   its ingress port, and tagged or not as it came in. The firmware's handler
+   sends the forwarded copies itself.
+2. **A snooped group** (120): for each entry and VLAN, the group's address goes
+   to the entry's members that are in the VLAN, tagged or untagged as the VLAN
+   has them. A port that isn't forwarding gets nothing, as everywhere.
+3. **An unknown group** (110, for each ingress port): dropped or trapped, as the
+   port says; 224.0.0.0/24 floods all the same (115).
 
 Not silicon-timing-faithful, like the rest of rtlsim — it models *what* the
 firmware programs the ASIC to forward, so the snooping decisions (PR #904) are

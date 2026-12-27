@@ -1,11 +1,11 @@
 # rtlsim — an RTL837x switch, simulated as an Open vSwitch bridge
 
-Status: phases 1-3 built, and phase 4 (Fabric I) in large part. The switch
-runs as an OVS bridge whose flows are compiled from the chip's state: VLANs,
-PVIDs, frame types, ingress filter, isolation, L2 learning and ageing. The
-CPU port's NIC and the firmware's TCP/IP, the web UI, SFP modules and
-firmware updates all work. Next: phase 5 (STP, LAG, mirroring, meters,
-IGMP). See README.md.
+Status: phases 1-4 built, and of phase 5 (Fabric II) STP's port states, the
+traps, IGMP snooping and loop detection. The switch runs as an OVS bridge
+whose flows are compiled from the chip's state. The CPU port's NIC and the
+firmware's TCP/IP, the web UI, SFP modules and firmware updates all work.
+Still to do: LAG, mirroring, meters and counters. See README.md. Where this
+page describes something that isn't built, it says so.
 
 ## Goal
 
@@ -16,8 +16,9 @@ emulated 8051 (with code banking), the RTL837x switch core reproduced as an
 OVS userspace-datapath bridge, and the chip's internal CPU NIC grafted onto
 it. The result is literally a switch: front-panel ports are OVS ports, it has
 an IP, the web UI / CLI / LLDP / LACP / STP all run from the firmware, the
-serial console is a pty. Several rtlsim instances on one OVS make a network
-of switches to test between.
+serial console is rtlsim's stdin and stdout. Several of them, cabled to each
+other (`tools/rtlswitch.py --topo`), make a network of switches to test
+between.
 
 Non-goals: PHY/SerDes analog behaviour, line-rate or latency fidelity, L2
 table hash/capacity behaviour, the boot ROM, the stock (vendor) firmware
@@ -28,10 +29,10 @@ table hash/capacity behaviour, the boot ROM, the stock (vendor) firmware
 ```
             rtlsim (one process per switch)                    ovs-vswitchd
  ┌───────────────────────────────────────────────────┐      (datapath_type=netdev,
- │  8051 core (MAME mcs51/dw8051, extracted)          │       shared by all switches)
+ │  8051 core (MAME mcs51/dw8051, extracted)          │       one for each switch)
  │   ├ code: 0x0000-3fff common, 0x4000-ffff ← PSBANK │     ┌────────────────────────┐
  │   ├ xdata 48K RAM | flash window (SFR 0x97)        │     │ bridge sw-<name>        │
- │   └ SFR bus ─┬─ UART ──────────── pty / tcp        │     │  fail_mode=secure       │
+ │   └ SFR bus ─┬─ UART ──────────── stdio, a socket  │     │  fail_mode=secure       │
  │              ├─ timers / IRQs (EIE/EXIF/EIP)       │     │  no NORMAL/STP/LACP     │
  │              ├─ flash ctrl ───── flash file (NOR)  │     │                         │
  │              ├─ reg handshake A0-A7 ─┐              │     │  p1 p2 … pN  (veth/tap/ │
@@ -64,10 +65,11 @@ MPAGE 0x92, EIE 0xe8, EIP 0xf8, EXIF 0x91).
 Extraction: the core touches the framework only through four memory spaces
 (`m_program`, `m_xdata`, `m_sfr`, `m_idata` read/write_byte), an
 `address_map` for SFR handlers, `state_add`/`save_item` (no-ops for us),
-`logerror`, `standard_irq_callback`, `debugger_instruction_hook`, `BIT()`. We
-write a thin shim (`mame_shim.h`: memory accessors over our own callbacks, an
-SFR handler table, no-op state/save) and vendor the core's files unchanged,
-so MAME fixes can be re-synced. Keep the disassembler (`mcs51dasm`) for traces.
+`logerror`, `standard_irq_callback`, `debugger_instruction_hook`, `BIT()`. A
+thin shim (`src/shim/emu.h`: memory accessors over our own callbacks, an
+SFR handler table, no-op state/save) lets the core's files stay unchanged,
+so MAME fixes can be re-synced (`tools/sync_mame.sh`). The disassembler
+(`mcs51dasm`) is there for traces.
 
 Our variant, `rtl837x_cpu : dw8051`:
 - `sfr_map()`: 0x80 (P0 on a stock 8051) is `SFR_FLASH_EXEC`, 0xa0 (P2) is
@@ -81,25 +83,28 @@ Our variant, `rtl837x_cpu : dw8051`:
 - xdata: 48 KiB RAM; `MAP_FLASH_PAGE_TO_XDATA` (0x97) = 1 at reset maps
   0x4000-0xbfff to the flash image, the boot code clears it.
 
-**Clock:** derive from the firmware's timer reloads, so its 1 ms tick is a
-real millisecond. Run throttled to real time, so protocol timers (LACP, STP,
-ageing) interoperate with real peers.
+**Clock:** 31.25 M machine cycles a second (a four-clock 8051 at 125 MHz), so
+the firmware's 1 ms tick is a real millisecond. With a peer on the wire it is
+held to real time, so protocol timers (LACP, STP, ageing) interoperate;
+without one it runs as fast as it can.
 
-**Checker (from `--map` / `.cdb`):** every instruction fetch and `movc` read in
-0x4000-0xffff is checked against the bank that owns the address. A mismatch
-is the const-bank bug class, caught at run time on the real binary. Also: SP
+**Checkers:** `--check-banks MAP` compares every constant read with `movc`
+with what the link put there (`src/sys/bankcheck.h`): the const-bank bug
+class, caught at run time on the real binary. `--check-flash-busy` reports a
+read of the bank window while the flash erases or programs. Not built: SP
 overflow into idata variables, xdata reads before any write, xdata accesses
 beyond 48K, writes to the flash window.
 
-**Validation:** run SDCC's mcs51 regression tests (built for the plain 8051)
-on our core, and compare with ucsim on the same binaries.
+**Validation:** `tests/isa` runs programs built with SDCC and compares their
+output with the same source built for the host. Not done: SDCC's own mcs51
+regression tests, and ucsim on the same binaries.
 
 ## Layer 2: chip model
 
 ### SFR peripherals
 | SFRs | Peripheral | Model |
 |---|---|---|
-| 0x98/0x99 (SCON/SBUF), T1/T2 | UART | pty or TCP; ^R ^R reset, XMODEM to the #852 loader work as on the bench |
+| 0x98/0x99 (SCON/SBUF), T1/T2 | UART | stdin and stdout, a whole byte at a time; with `--control` the socket's, at the baud rate the firmware programmed. ^R ^R reset, XMODEM to the #852 loader work as on the bench |
 | T0, T2, IE/EIE/EXIF | timers, IRQs | from the core, plus the switch and NIC interrupt sources |
 | 0x80, 0x9a-0x9e, 0xa9-0xaf, 0xb1/0xb2, 0xbc | flash controller | SPI-NOR model over a file (`src/sys/flash_dev.h`, MIT; written for RTLPlayground's host tests and kept here): erase granularity, page-program wrap, chip-size wrap, JEDEC ID from the board JSON |
 | 0xa0-0xa7 | switch register handshake | `EXEC_GO` 1/3 = reg read/write (16-bit addr, 32-bit data) → register file; `EXEC_STATUS` reads 0 at once |
@@ -115,14 +120,15 @@ traced. Registers that need behaviour get a handler:
   L2 table, and any others, kept as real tables. The execute bit clears itself,
   and read-back is filled from the table.
 - **Link and port status**: from the PHY model.
-- **MIB counters** (`STAT_*`): from OVS port and flow stats.
+- **MIB counters** (`STAT_*`): read 0. To come: from OVS port and flow stats.
 - **Reset** (`REG_RESET`, chip reset): resets the CPU; flash and the PHY state persist.
 - **Random number** (`RAND_NUM*`), the seconds counter.
 
-**Boot-time state:** seed the register file from a register dump taken on
-silicon. RTLPlayground has `regget`, so a CLI script on the bench board can do it.
-Avoid clear-on-read registers. Registers the firmware polls for a bit are found
-via the "unmodelled" log and given handlers.
+**Boot-time state:** a register reads 0 until it is written, but for the few
+whose reset value is known from silicon (`seed_chip()`, `src/sys/system.cpp`).
+RTLPlayground's `regget` reads more of them off a bench board; avoid
+clear-on-read registers. Registers the firmware polls for a bit are found via
+the "unmodelled" log and given handlers.
 
 Trace format (one line each, also from silicon's `REGDBG` build for diffing):
 `R 0x1234 -> 0x00ff0001`, `W 0x1234 = 0x…`, `SDS/SMI/FLASH …`, with the C
@@ -139,13 +145,19 @@ installs only the difference to what is installed (adds, strict deletes);
 the plan was an OpenFlow bundle with replace-flows semantics, and that can
 come back if a half-applied update ever shows.
 
-Built (phase 4, Fabric I):
+Built:
 | Table | Job | From |
 |---|---|---|
 | 0 classify | a port that isn't forwarding takes in BPDUs only; a reserved multicast address the chip is to drop goes nowhere; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `MSTP_STATES`, `RMA*_CONF`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
 | 1 learn | (VID, src MAC) known on this in_port → on; else also a copy to the controller | L2 table |
 | 2 L2 | traps → the CPU alone, as the frame came in: IGMP, and BPDUs, LACP and LLDP (`src/sys/rma.h`); known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, `RMA*_CONF`, L2 table, untag mask |
 | 3 flood | the VLAN's members the isolation mask allows: tagged ones and the CPU first, then `pop_vlan` and the untagged ones | VLAN table |
+
+IPv4 multicast has flows in table 2 as well: a snooped group goes to its
+members, and what an unknown one does is the port's lookup-miss action
+([doc/igmp-multicast.md](doc/igmp-multicast.md)). Nothing leaves through a port
+that isn't forwarding (`MSTP_STATES`). With loop detection on, table 0 hands
+its probes to the chip's own engine (`src/sys/rldp.h`), from a blocked port too.
 
 **Learning lives in the chip model, not in OVS's `learn()`.** A frame from an
 unknown source reaches the controller from table 1. rtlsim learns it into
@@ -157,11 +169,12 @@ conversion from flow dumps. The cost is the first frame of every new source
 going through the controller. The CPU's own frames get the same lookup in
 the NIC model, against the same tables.
 
-Still to do (phase 5): LAG (`select` groups from `TRK_*`), mirroring, storm control and rate
-limits as meters, multicast entries and IGMP, per-port learning off, the
-egress tag mode (`VLAN_PORT_EGR_TAG`), counters from OVS stats. Unknowns: the
-ageing time register (300 s, `--ageing S` for tests), and whether a full L2
-table floods (it does here).
+Still to do: LAG (`select` groups from `TRK_*`), mirroring, storm control and
+rate limits as meters, per-port learning off, the learning port state (it
+learns nothing here), the egress tag mode (`VLAN_PORT_EGR_TAG`), counters
+from OVS stats, and the firmware's static entries for 01:80:c2:00:00:00.
+Unknowns: the ageing time register (300 s, `--ageing S` for tests), and
+whether a full L2 table floods (it does here).
 
 Note: `isolate P PORTS` writes exactly that mask, without the CPU port, so
 port P can't reach the switch's own address afterwards. That's the
@@ -173,9 +186,9 @@ puts the CPU back.
   OVS as **packet-in**. The ingress port is in the metadata. rtlsim builds the
   NIC RX descriptor (with the source port) and raises the NIC interrupt.
 - Frames the firmware sends: the TX header gives a destination port mask
-  → **packet-out** with `output:` actions; or "normal lookup" → packet-out with
-  `in_port=CONTROLLER, actions=resubmit(,0)`. **Verify** OVS accepts this
-  in_port, otherwise use a reserved virtual port.
+  → **packet-out** with `output:` actions; or "normal lookup" → the NIC model
+  looks the frame up in the chip's tables (`src/sys/nic.h`), and a packet-out
+  goes to each port that gives.
 - No extra OVS port, tap or privilege is needed for the CPU.
 
 So the switch's management IP is reachable from any front port, through the
@@ -183,10 +196,10 @@ fabric, as on silicon: ARP floods reach the CPU, the reply is a packet-out.
 Reach it from the host by putting a veth or tap with an address in the same
 subnet on a front port.
 
-Until the fabric exists, `--nic PATH --nic-port N` wires one front port
-straight to the CPU over a socket (`src/sys/nic.h`): every frame from it goes
-to the CPU if its VLAN has the CPU, and the CPU's frames go to it if the
-pmask or the VLAN says so, with the VLAN's untag mask applied.
+Without OVS, `--nic PATH --nic-port N` wires one front port straight to the
+CPU over a socket (`src/sys/nic.h`): every frame from it goes to the CPU if
+its VLAN has the CPU, and the CPU's frames go to it if the pmask or the VLAN
+says so, with the VLAN's untag mask applied.
 
 ### The CPU port's ring (RTLPlayground rtl837x_nic.c, doc/CpuPort.md)
 The NIC has its own packet memory on the ASIC side, which the 8051 reaches
@@ -244,15 +257,15 @@ handshakes and flash reads are instant, so silicon is somewhat slower:
   delayed-ACK stalls in these transfers. The ~36 KB/s estimate assumed stalls
   that didn't happen.
 - The web UI, after the login (0.04 s): `/` and `/app.js` (8 + 53 KB) in 0.24 s.
-- Before RTLPlayground b0fcf85 the firmware never idled after its boot (see
-  README.md, "Found"). With the fix these numbers are unchanged: the work
-  per frame was real; only the spinning between frames went away.
+- Before RTLPlayground b0fcf85 the firmware never idled after its boot.
+  With the fix these numbers are unchanged: the work per frame was real; only
+  the spinning between frames went away.
 
 Frames per reply come from `--trace-nic` (one line per frame; a TX line has
 the busy cycles since the last RX).
 
 ### Bridge setup
-Built so far: `--ofp PATH` (`src/net/openflow.h`). OpenFlow port numbers are
+`--ofp PATH` (`src/net/openflow.h`): rtlsim listens. OpenFlow port numbers are
 physical port + 1 (OpenFlow has no port 0), and the bridge is set up from
 outside: by `tools/rtlswitch.py` from the board file, on a private
 ovsdb-server and ovs-vswitchd (`tools/privovs.py`) run as root in a network
@@ -262,29 +275,28 @@ OVS sees rtlsim's socket because UNIX sockets don't belong to a namespace.
 The veth's host end needs `ethtool -K tx off`: the userspace datapath
 passes on the partial checksums Linux leaves for offload.
 
-The plan: rtlsim creates `sw-<name>` on start: `datapath_type=netdev`,
+Not built: rtlsim creates `sw-<name>` on start: `datapath_type=netdev`,
 `fail_mode=secure`, `other-config:disable-in-band=true`, no STP/RSTP/LACP, and
-controller `unix:/run/rtlsim/<name>.sock` (rtlsim listens). It adds the
-front-panel ports the board JSON and the topology ask for, with OpenFlow port
-numbers = logical port numbers. Initially through `ovs-vsctl`, later perhaps
-through the OVSDB IDL.
+controller `unix:/run/rtlsim/<name>.sock`. It adds the front-panel ports the
+board JSON and the topology ask for. Initially through `ovs-vsctl`, later
+perhaps through the OVSDB IDL.
 
 Link up/down: `ovs-ofctl mod-port … up|down` or the peer's carrier → the PHY
 model → the firmware's link interrupt/poll.
 
-**Datapath is an option** (`--datapath netdev|system`). The controller doesn't
-depend on it: flows, `learn()`, groups, meters, packet-in/out behave the same.
+**Datapath:** whoever makes the bridge chooses it; the controller doesn't
+depend on it: flows, groups, meters, packet-in/out behave the same.
 `netdev` (userspace) needs no kernel module or privileges, for CI and
-containers. `system` (kernel) forwards in the kernel flow cache. Only the
-first packet of a new flow, learning and CPU-port traffic go to userspace. Use
-it for real deployments.
+containers; `tools/rtlswitch.py` uses it. `system` (kernel) forwards in the
+kernel flow cache. Only the first packet of a new flow, learning and CPU-port
+traffic go to userspace. The switch VM (`tools/vm`) uses it.
 
 With `fail_mode=secure`, installed flows survive an rtlsim crash or restart:
 the fabric keeps forwarding without its CPU, as silicon does when the 8051 hangs.
 
 ### Deployment: Proxmox virtual switch fabric
-Proxmox uses OVS with the kernel datapath. An rtlsim bridge (`--datapath
-system`) is a virtual switch you can swap with a real one. VM NICs and
+An idea, not built. Proxmox uses OVS with the kernel datapath. An rtlsim
+bridge on it is a virtual switch you can swap with a real one. VM NICs and
 physical NICs are its front ports. It has the same firmware, `config.txt`,
 web UI/API and management IP as a silicon switch, so existing configs and
 tooling don't change.
@@ -334,12 +346,10 @@ an RTL8238B where the init code loads one). The source doesn't give the
 flash size, so a table in the tool does (2M assumed otherwise). The UUID and
 lot come from the machine name, so boards don't share a MAC. `boards/` has a
 draft for each machine. rtlsim reads `chip`, `revision`, `uuid`, `lot`,
-`flash`, and `ports` with `phys`, `front` and `sfp`; `chips` waits for the
-RTL8224 and RTL8238B models. The bench board (`swgt024_v2_0_unmanaged`) is
-also built in. `--sfp SLOT=EEPROM.bin` inserts a
-module (`tools/mksfp.py` writes one). `i2c_devices`
-covers later additions: SFP EEPROMs (module dumps), and the POE-2G040210GSM's
-RTL8238B as a stub.
+`flash`, `ports` with `phys`, `front` and `sfp`, and of `chips` the RTL8238B
+(a stub, `src/sys/rtl8238b.h`); an RTL8224 isn't modelled. The bench board
+(`swgt024_v2_0_unmanaged`) is also built in. `--sfp SLOT=EEPROM.bin` inserts a
+module (`tools/mksfp.py` writes one).
 
 ### Topology file (tests, several switches)
 ```yaml
@@ -347,39 +357,40 @@ switches:
   a: { image: build/a.bin, board: boards/swgt024_v2_0_unmanaged.json }
   b: { image: build/b.bin, board: boards/poe-2g040210gsm.json }
 links:
-  - [a.SFP1, b.SFP1]          # patch ports
+  - [a.SFP1, b.SFP1]
   - [a.4, b.4]
 hosts:
   h1: { port: a.1, ip: 192.168.10.11/24 }       # netns + veth
   h2: { port: b.2, vlan: 10, ip: 10.0.10.2/24 }
-  wrt: { port: a.3, qemu: openwrt-x86.img }     # optional VM peer
+  wrt: { port: a.3, qemu: openwrt-x86.img }     # a VM as a peer: not built
 ```
-Built (`tools/rtlswitch.py --topo`, `Net`): switches (image, board, flash,
-ip, extra args), links and hosts (ip, vlan); not yet the VM peer. Each
+`tools/rtlswitch.py --topo`, `Net`: switches (image, board, flash,
+ip, extra args), links and hosts (ip, vlan). Each
 switch keeps its own namespace and OVS, so a cable is a veth pair rather
 than a patch port: one end is a port of each bridge, and pulling it (`ip
 link set END down`) takes the carrier from both sides, as a real cable
-does. With no STP in the fabric yet (phase 5), a loop in the topology
-floods forever.
+does. A loop in the topology floods until the firmware blocks a port of it:
+turn STP or loop detection on before cabling one.
 
 ## Testing
 
-- **Unit:** core ISA (SDCC regressions vs ucsim), bank mapping, each SFR
+- **Unit:** core ISA (SDCC programs vs the host), bank mapping, each SFR
   peripheral, compiler goldens (register state in → flow text out).
 - **Boot:** the boot log matches a silicon serial log line for line
   (rtlpg-tests's `fw/golden/`); the bank checker stays silent; the "unmodelled" list is reviewed.
 - **Register traces:** run a CLI script on the sim and on silicon (`REGDBG`) and
   diff the traces.
-- **Behaviour (pytest over topologies):** VLAN tagged/untagged/PVID/leaks; L2
-  learn and ageing; isolation; LAG between two sims and against Linux bonding;
-  STP rings of 3 with link pulls; LLDP neighbours; IGMP snooping; mirroring;
-  rate limits (iperf3); web UI and API; firmware update, and power cuts in the
-  flash model; loader XMODEM against the pty. These live in rtlpg-tests now.
+- **Behaviour**, in rtlpg-tests: VLAN tagged/untagged/PVID/leaks; L2 learn and
+  ageing; isolation; two switches cabled; IGMP snooping; loop detection; web
+  UI and API; firmware update, and power cuts in the flash model; loader
+  XMODEM. Not yet: LAG between two sims and against Linux bonding; STP rings
+  of 3 with link pulls; LLDP neighbours; mirroring; rate limits (iperf3).
 - **Hybrid:** add a physical NIC to a sim bridge and cable it to a bench switch.
   Run the same tests sim ↔ silicon. This is the calibration loop for the
   register semantics.
 
 ## Phases
+1 to 4 are done.
 1. **Core:** extract mcs51 + shim, dw8051 → rtl837x variant, banking, ISA tests.
 2. **Boot to prompt:** UART pty, timers/IRQs, flash file, register handshake
    with the seeded register file, traces, bank checker. Done when the
@@ -388,10 +399,12 @@ floods forever.
    link, NIC ↔ packet-in/out. Done when you can ping the switch IP and load the web UI.
 4. **Fabric I:** VLAN, PVID, frame types, ingress filter, L2 learn/static/ageing,
    flooding, isolation. Done when the VLAN tests pass and match silicon traces.
-5. **Fabric II:** STP states, traps, LAG, mirroring, meters/storm, counters, IGMP.
-6. **Networks:** topology runner, multi-switch pytest, hybrid with the bench.
+5. **Fabric II:** STP states, traps, IGMP and loop detection are there; LAG,
+   mirroring, meters/storm and counters aren't.
+6. **Networks:** the topology runner is there, with tests of two switches;
+   hybrid with the bench isn't.
 
-## Decisions to take
+## Decisions
 - **Language:** C++20 for rtlsim (the MAME core is C++). Debian ships no
   libopenvswitch-dev, so the controller speaks a minimal OpenFlow 1.3 itself
   (hello, echo, features, packet-in/out, bundles, flow-mods); flow text can
@@ -409,10 +422,8 @@ floods forever.
   counts the FCS (rtlsim leaves it out, and pads to 60 first), descriptor
   bytes 1-2 and 6-7, whether `NIC_RX_BUFF_DATA` counts slots or bytes,
   whether the ASIC fills in UDP checksums, whether TX DMA wraps.
-- Which registers the boot polls, and with what expected values.
-- The table-access protocol per table (`TBL_CTRL` encoding), flood-mask
-  registers, mirroring registers.
+- Mirroring registers.
 - ~~Whether OVS accepts packet-out `in_port=CONTROLLER` + `resubmit`~~: it
   does (OVS 3.5, OpenFlow 1.3): the frame enters table 0 with
-  `in_port=CONTROLLER` and runs through the pipeline, so "normal lookup"
-  needs no reserved port.
+  `in_port=CONTROLLER` and runs through the pipeline. rtlsim looks the
+  CPU's frames up itself, so it doesn't use this.
