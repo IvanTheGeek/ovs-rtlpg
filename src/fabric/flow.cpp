@@ -80,6 +80,14 @@ std::string flow::text() const
 		case of_action::PUSH_VLAN: snprintf(b, sizeof b, "push_vlan:0x%04x", act.arg); add(b); break;
 		case of_action::POP_VLAN: add("pop_vlan"); break;
 		case of_action::SET_VID: snprintf(b, sizeof b, "set_field:%u->vlan_vid", VID_PRESENT | act.arg); add(b); break;
+		case of_action::ONE_OF: {
+			std::string l;
+			for (unsigned p = 0; p < 32; p++)
+				if (act.arg >> p & 1)
+					l += (l.empty() ? "" : ",") + std::to_string(p);
+			add("bundle(symmetric_l4,0,hrw,ofport,members:" + l + ")");
+			break;
+		}
 		}
 	}
 	if (write_meta_mask) {

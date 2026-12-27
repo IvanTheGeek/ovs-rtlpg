@@ -9,7 +9,8 @@
 // ingress filter, PVIDs (0x4e1c-0x4e2c), isolation (0x50c0-0x50e4), the
 // per-port IGMP config (0x52a0-0x52c4, ports 0-9) that `igmp on/off` toggles,
 // L2_CTRL (0x5350), whose LUT_IPMC_HASH bit turns the group entries on, and
-// the reserved multicast addresses' actions with the port a trap goes to.
+// the reserved multicast addresses' actions with the port a trap goes to, and
+// the trunk groups' members.
 static const u16 s_inputs[] = {
 	0x4e10, 0x4e14, 0x4e18, 0x4e1c, 0x4e20, 0x4e24, 0x4e28, 0x4e2c,
 	0x50c0, 0x50c4, 0x50c8, 0x50cc, 0x50d0, 0x50d4, 0x50d8, 0x50dc, 0x50e0, 0x50e4,
@@ -18,6 +19,7 @@ static const u16 s_inputs[] = {
 	0x5310, 0x106c,		// MSTP_STATES, RLDP on/off
 	0x5350,			// L2_CTRL
 	0x4ecc, 0x4ed4, 0x4ee8, 0x6724,	// sys/rma.h
+	0x4f38, 0x4f3c, 0x4f40, 0x4f44,	// sys/trunk.h
 };
 
 fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
@@ -49,14 +51,16 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 		update();
 	};
 	m_of.flow_removed = [this](const flow &fl) {
-		if (fl.table != TABLE_LEARN || !fl.has_src || fl.in_port < 1)
+		if (fl.table != TABLE_LEARN || !fl.has_src)
 			return;
-		if (m_sys.tables().age_out(fl.src.data(), fl.vlan_vid & 0xfff, fl.in_port - 1)) {
+		// a trunk group's flow names no port: the entry's own
+		int const port = fl.in_port ? int(fl.in_port) - 1 : m_sys.tables().lookup(fl.src.data(), fl.vlan_vid & 0xfff);
+		if (port >= 0 && m_sys.tables().age_out(fl.src.data(), fl.vlan_vid & 0xfff, unsigned(port))) {
 			aged++;
 			if (trace)
 				fprintf(stderr, "FAB: aged out %02x:%02x:%02x:%02x:%02x:%02x VLAN %u on port %u\n",
 					fl.src[0], fl.src[1], fl.src[2], fl.src[3], fl.src[4], fl.src[5],
-					fl.vlan_vid & 0xfff, fl.in_port - 1);
+					fl.vlan_vid & 0xfff, port);
 		}
 		update();
 	};

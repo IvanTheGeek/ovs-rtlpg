@@ -1,5 +1,6 @@
 // nic.cpp - see nic.h.
 #include "sys/nic.h"
+#include "sys/trunk.h"
 
 #include <cstdio>
 
@@ -282,11 +283,12 @@ void cpu_nic::forward(std::vector<u8> f)
 		// anything else floods the VLAN
 		int const at = (f[0] & 1) ? -1 : m_tables.lookup(&f[0], vid);
 		if (at >= 0)
-			dest = (vlan & VLAN_VALID) ? (1u << at) & ~(1u << CPU_PORT) : 0;
+			dest = (vlan & VLAN_VALID) ? trunk_ports(m_core, unsigned(at)) & ~(1u << CPU_PORT) : 0;
 		else
 			dest = (vlan & VLAN_VALID) ? vlan & 0x3ff & ~(1u << CPU_PORT) : 0;
 		if (cpu_tag)
 			dest &= pmask;
+		dest = trunk_pick(m_core, dest & peers);
 	}
 	dest &= peers;
 	if (!dest) {

@@ -477,7 +477,7 @@ int main(int argc, char **argv)
 				if (lp == p && sp != rtl837x_system::LINK_DOWN)
 					speed = sp;
 			sys.set_link(p, up ? speed : rtl837x_system::LINK_DOWN);
-			sys.nic().peers = (sys.nic().peers & ~(1u << p)) | (u16(exists) << p);
+			sys.nic().peers = (sys.nic().peers & ~(1u << p)) | (u16(exists && up) << p);
 		};
 	}
 	sys.nic().transmit = [&](unsigned p, const std::vector<u8> &f) {

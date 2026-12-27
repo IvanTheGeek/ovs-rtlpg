@@ -118,6 +118,24 @@ static void put_actions(std::vector<u8> &m, const std::vector<of_action> &acts)
 			put16(m, flow::VID_PRESENT | a.arg);
 			pad(m, 6);
 			break;
+		case of_action::ONE_OF: {	// Open vSwitch's bundle(symmetric_l4,0,hrw,ofport,members:...)
+			unsigned const n = __builtin_popcount(a.arg), list = (2 * n + 7) / 8 * 8;
+			put16(m, 0xffff);
+			put16(m, 32 + list);
+			put32(m, 0x2320);	// its vendor ID (Nicira)
+			put16(m, 12);		// NXAST_BUNDLE
+			put16(m, 1);		// NX_BD_ALG_HRW: the highest weight among the live members
+			put16(m, 1);		// NX_HASH_FIELDS_SYMMETRIC_L4
+			put16(m, 0);		// the hash's basis
+			put32(m, 0x0002);	// the members are ports (NXM_OF_IN_PORT)
+			put16(m, n);
+			pad(m, 10);		// output there, no register to load
+			for (unsigned p = 0; p < 32; p++)
+				if (a.arg >> p & 1)
+					put16(m, p);
+			pad(m, list - 2 * n);
+			break;
+		}
 		}
 	}
 }

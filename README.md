@@ -18,8 +18,8 @@ whole thing behaves as a real managed switch with an IP. See
 - The fabric: a compiler from the chip's register state to an OpenFlow flow
   set, so OVS forwards exactly as the firmware configured the chip — VLANs,
   PVIDs, accepted frame types, the ingress filter, isolation, L2 learning and
-  ageing, STP's port states, and what the chip keeps for its CPU or drops
-  (IGMP, BPDUs, LACP, LLDP).
+  ageing, STP's port states, link aggregation, and what the chip keeps for its
+  CPU or drops (IGMP, BPDUs, LACP, LLDP).
 
 Not modelled: analog PHY/SerDes behaviour, line-rate throughput or latency,
 the exact L2 hash/capacity, and the boot ROM. A chip reset reloads the code
@@ -206,7 +206,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, BPDUs, LACP and LLDP, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, BPDUs, LACP and LLDP, link aggregation, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -225,6 +225,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/flash`** is the flash model's own test, on the host.
 - **`tests/rma`** follows BPDUs, LACP and LLDP frames through the compiled
   flows, and by the ways around them: forwarded, trapped to the CPU, dropped.
+- **`tests/trunk`** does the same with a trunk group: a frame goes out of one of
+  its ports, and never back into it.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 

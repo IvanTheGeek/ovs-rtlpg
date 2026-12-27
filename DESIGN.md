@@ -157,11 +157,19 @@ conversion from flow dumps. The cost is the first frame of every new source
 going through the controller. The CPU's own frames get the same lookup in
 the NIC model, against the same tables.
 
-Still to do (phase 5): LAG (`select` groups from `TRK_*`), mirroring, storm control and rate
-limits as meters, multicast entries and IGMP, per-port learning off, the
-egress tag mode (`VLAN_PORT_EGR_TAG`), counters from OVS stats. Unknowns: the
-ageing time register (300 s, `--ageing S` for tests), and whether a full L2
-table floods (it does here).
+**A trunk group (LAG) is one port** (`src/sys/trunk.h`, from `TRK_MBR_CTRL`).
+Wherever the flows send a frame to one, OVS picks the member: its `bundle`
+action hashes the frame's MACs, VLAN, IP addresses and TCP ports, and takes a
+port that has a link. Table 0 puts the ingress port's group into metadata: the
+group is left out of where the port's frames may go, and table 1 knows an
+address on all of its ports. The frames that rtlsim switches itself, the CPU's
+and other switches' loop probes, take the lowest member with a link.
+
+Still to do (phase 5): mirroring, storm control and rate limits as meters,
+multicast entries and IGMP, per-port learning off, the egress tag mode
+(`VLAN_PORT_EGR_TAG`), counters from OVS stats. Unknowns: the ageing time
+register (300 s, `--ageing S` for tests), and whether a full L2 table floods
+(it does here).
 
 Note: `isolate P PORTS` writes exactly that mask, without the CPU port, so
 port P can't reach the switch's own address afterwards. That's the
