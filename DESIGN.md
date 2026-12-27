@@ -148,9 +148,9 @@ come back if a half-applied update ever shows.
 Built:
 | Table | Job | From |
 |---|---|---|
-| 0 classify | a port that isn't forwarding takes in BPDUs only; a reserved multicast address the chip is to drop goes nowhere; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `MSTP_STATES`, `RMA*_CONF`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
+| 0 classify | BPDUs, LACP and LLDP as the chip is told (`src/sys/rma.h`): a trapped one → the CPU alone, as it came in, a dropped one nowhere; a port that isn't forwarding takes in BPDUs only; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RMA*_CONF`, `MSTP_STATES`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
 | 1 learn | (VID, src MAC) known on this in_port → on; else also a copy to the controller | L2 table |
-| 2 L2 | traps → the CPU alone, as the frame came in: IGMP, and BPDUs, LACP and LLDP (`src/sys/rma.h`); known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, `RMA*_CONF`, L2 table, untag mask |
+| 2 L2 | trapped IGMP → the CPU alone, as the frame came in; known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, L2 table, untag mask |
 | 3 flood | the VLAN's members the isolation mask allows: tagged ones and the CPU first, then `pop_vlan` and the untagged ones | VLAN table |
 
 IPv4 multicast has flows in table 2 as well: a snooped group goes to its

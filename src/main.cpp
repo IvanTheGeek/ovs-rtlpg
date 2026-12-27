@@ -516,7 +516,7 @@ int main(int argc, char **argv)
 			stdin_open = pump_stdin(sys);
 		if (wire)
 			wire->poll([&](const u8 *f, size_t n) {
-				rma const fate = rma_fate(sys.core(), nic_port, f, n);
+				rma const fate = rma_fate(sys.core(), f, n);
 				if (fate != rma::DROP)
 					sys.nic().receive(nic_port, f, n, fate == rma::TRAP);
 			});
