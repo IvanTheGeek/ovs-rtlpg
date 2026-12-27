@@ -14,6 +14,7 @@ enum : u8 {
 	OFPT_HELLO = 0, OFPT_ERROR = 1, OFPT_ECHO_REQUEST = 2, OFPT_ECHO_REPLY = 3,
 	OFPT_FEATURES_REQUEST = 5, OFPT_FEATURES_REPLY = 6, OFPT_SET_CONFIG = 9,
 	OFPT_PACKET_IN = 10, OFPT_FLOW_REMOVED = 11, OFPT_PORT_STATUS = 12, OFPT_PACKET_OUT = 13, OFPT_FLOW_MOD = 14,
+	OFPT_PORT_MOD = 16,
 	OFPT_MULTIPART_REQUEST = 18, OFPT_MULTIPART_REPLY = 19, OFPT_BARRIER_REQUEST = 20, OFPT_BARRIER_REPLY = 21,
 };
 enum : u32 { OFPP_CONTROLLER = 0xfffffffd, OFPP_ANY = 0xffffffff, OFP_NO_BUFFER = 0xffffffff };
@@ -137,6 +138,8 @@ of_controller::of_controller(const std::string &path) : m_path(path)
 
 of_controller::~of_controller()
 {
+	for (unsigned p = 0; p < 10; p++)
+		port_off(p, false);
 	drop();
 	if (m_listen >= 0)
 		close(m_listen);
@@ -335,8 +338,43 @@ void of_controller::port(const u8 *p, bool deleted)
 	bool const up = !(get32(p + 32) & 1) && !(get32(p + 36) & 1);	// not PORT_DOWN, not LINK_DOWN
 	if (trace)
 		fprintf(stderr, "OF: port %u (%.16s) %s\n", no, (const char *)p + 16, deleted ? "gone" : up ? "up" : "down");
+	port_info &i = m_ports[no - 1];
+	i.up = !deleted && !(get32(p + 32) & 1);
+	std::copy(p + 8, p + 14, i.mac);
+	if (deleted)
+		i.taken = false;
 	if (port_status)
 		port_status(no - 1, !deleted, up && !deleted);
+	port_mod(no - 1);
+}
+
+void of_controller::port_off(unsigned p, bool off)
+{
+	if (p < 10) {
+		m_ports[p].off = off;
+		port_mod(p);
+	}
+}
+
+// Takes a port that should be off down, or up again what this took down. The
+// switch answers with a PORT_STATUS.
+void of_controller::port_mod(unsigned p)
+{
+	port_info &i = m_ports[p];
+	if (m_conn < 0 || !(i.off ? i.up : i.taken))
+		return;
+	i.taken = i.off;
+	i.up = !i.off;
+	std::vector<u8> m;
+	put32(m, p + 1);
+	pad(m, 4);
+	m.insert(m.end(), i.mac, i.mac + 6);
+	pad(m, 2);
+	put32(m, i.off);		// config: OFPPC_PORT_DOWN
+	put32(m, 1);			// ... the only bit to change
+	put32(m, 0);			// advertise: as it is
+	pad(m, 4);
+	send(OFPT_PORT_MOD, m);
 }
 
 void of_controller::handle(u8 type, u32 xid, const u8 *b, size_t len)

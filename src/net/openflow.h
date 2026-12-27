@@ -12,7 +12,7 @@
 // what is installed (adds, and strict deletes), and a reconnect installs the
 // whole set again. The CPU's frames are packet-outs.
 //
-// Messages: HELLO, ECHO, FEATURES, SET_CONFIG, FLOW_MOD, PORT_DESC,
+// Messages: HELLO, ECHO, FEATURES, SET_CONFIG, FLOW_MOD, PORT_DESC, PORT_MOD,
 // PORT_STATUS, PACKET_IN, PACKET_OUT, FLOW_REMOVED, BARRIER, ERROR (logged).
 #ifndef RTLSIM_OPENFLOW_H
 #define RTLSIM_OPENFLOW_H
@@ -35,6 +35,10 @@ public:
 	bool connected() const { return m_conn >= 0; }
 	void poll();
 	void packet_out(unsigned phys_port, const std::vector<u8> &frame);
+	// Takes a port down, so that what is on it loses the link too, and brings
+	// it up again. A port that was down already is left alone, both ways: that
+	// is a cable pulled at this end.
+	void port_off(unsigned phys_port, bool off);
 	void set_flows(const std::vector<flow> &flows);
 	size_t flows_installed() const { return m_installed.size(); }
 
@@ -50,6 +54,7 @@ private:
 	void send(u8 type, const std::vector<u8> &body, u32 xid = 0);
 	void handle(u8 type, u32 xid, const u8 *body, size_t len);
 	void port(const u8 *p, bool deleted);
+	void port_mod(unsigned phys_port);
 	void start();
 	void sync();
 	void flow_mod(u8 command, const flow &f);
@@ -59,6 +64,11 @@ private:
 	int m_listen = -1, m_conn = -1;
 	std::vector<u8> m_in;
 	u32 m_xid = 1;
+	struct port_info {
+		bool up = false;			// there, and not taken down
+		bool off = false, taken = false;	// port_off()'s wish; down by it
+		u8 mac[6] = {};
+	} m_ports[10];
 	std::vector<flow> m_flows;				// what should be installed
 	std::map<std::string, flow> m_installed;		// by match text
 };

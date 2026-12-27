@@ -104,7 +104,7 @@ on our core, and compare with ucsim on the same binaries.
 | 0x80, 0x9a-0x9e, 0xa9-0xaf, 0xb1/0xb2, 0xbc | flash controller | SPI-NOR model over a file (`src/sys/flash_dev.h`, MIT; written for RTLPlayground's host tests and kept here): erase granularity, page-program wrap, chip-size wrap, JEDEC ID from the board JSON |
 | 0xa0-0xa7 | switch register handshake | `EXEC_GO` 1/3 = reg read/write (16-bit addr, 32-bit data) → register file; `EXEC_STATUS` reads 0 at once |
 | 0x93/0x94 + EXEC 5/7 | SerDes | register store; link state from the PHY model |
-| 0xc2-0xc5 + EXEC 9/11 | SMI / MDIO | PHY model: IDs, BMSR/link/speed from the board's port state |
+| 0xc2-0xc5 + EXEC 9/11 | SMI / MDIO | register store for each PHY; a copper port whose PHY is switched off (MMD 31 0xa610 bit 11) has no link |
 | 0xb3-0xb7 | NIC ring | CPU-port frames in and out (see Layer 3) |
 | others | — | stored, and logged once as "unmodelled" |
 
@@ -271,7 +271,11 @@ numbers = logical port numbers. Initially through `ovs-vsctl`, later perhaps
 through the OVSDB IDL.
 
 Link up/down: `ovs-ofctl mod-port … up|down` or the peer's carrier → the PHY
-model → the firmware's link interrupt/poll.
+model → the firmware's link interrupt/poll. And the other way: when the
+firmware switches a port off, rtlsim takes it down on the bridge (PORT_MOD), so
+that its peer loses the link, and up again later. It leaves a port alone that
+was down before, a pulled cable. One pulled at the bridge's end while the port
+is off comes back with it.
 
 **Datapath is an option** (`--datapath netdev|system`). The controller doesn't
 depend on it: flows, `learn()`, groups, meters, packet-in/out behave the same.
