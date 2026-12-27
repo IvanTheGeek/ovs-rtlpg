@@ -1,0 +1,23 @@
+{
+  "name": "hongyavision_lg_sg5t1__web_",
+  "comment": "Drafted by tools/mkboard.py from RTLPlayground machine/pcb/PCB_SWTG024AS_A_V2_0_1_19650__1S1C.c.",
+  "model": "Hongyavision LG-SG5T1 (WEB)",
+  "chip": "RTL8372",
+  "uuid": "0xdf832100",
+  "lot": "0x63000000",
+  "flash": {
+    "size": "2M",
+    "jedec": "ef40",
+    "comment": "assumed: the source doesn't say"
+  },
+  "factory_mac_at": "0x1FC000",
+  "reset_gpio": 48,
+  "ports": [
+    {"phys": 4, "front": "1"},
+    {"phys": 5, "front": "2"},
+    {"phys": 6, "front": "3"},
+    {"phys": 7, "front": "4"},
+    {"phys": 3, "front": "5"},
+    {"phys": 8, "front": "6", "sfp": {"slot": 1, "detect_gpio": 38, "los_gpio": null, "i2c": [39, 40], "module": null}}
+  ]
+}

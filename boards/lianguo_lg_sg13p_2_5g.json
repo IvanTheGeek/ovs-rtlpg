@@ -1,0 +1,19 @@
+{
+  "name": "lianguo_lg_sg13p_2_5g",
+  "comment": "Drafted by tools/mkboard.py from RTLPlayground machine/pcb/4P_2_5G_V1_3.c.",
+  "model": "Lianguo LG-SG13P-2.5G",
+  "chip": "RTL8372",
+  "uuid": "0x70481000",
+  "lot": "0x59000000",
+  "flash": {
+    "size": "2M",
+    "jedec": "ef40",
+    "comment": "assumed: the source doesn't say"
+  },
+  "ports": [
+    {"phys": 4, "front": "1"},
+    {"phys": 5, "front": "2"},
+    {"phys": 6, "front": "3"},
+    {"phys": 7, "front": "4"}
+  ]
+}
