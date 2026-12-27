@@ -36,13 +36,12 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 		}
 		if (n < 18 || f[12] != 0x81 || f[13] != 0x00)
 			return;		// table 0 tags every frame it passes on
-		u16 const vid = ((f[14] << 8) | f[15]) & 0xfff;
-		if (m_sys.tables().learn(f + 6, vid, port)) {
-			learned++;
-			if (trace)
-				fprintf(stderr, "FAB: learned %02x:%02x:%02x:%02x:%02x:%02x VLAN %u on port %u\n",
-					f[6], f[7], f[8], f[9], f[10], f[11], vid, port);
-		}
+		early e{std::chrono::steady_clock::now(), port, u16(((f[14] << 8) | f[15]) & 0xfff), {}};
+		std::copy(f + 6, f + 12, e.mac);
+		if (m_sys.link(port) == rtl837x_system::LINK_DOWN)
+			m_early.push_back(e);
+		else
+			learn(e);
 		update();
 	};
 	m_of.flow_removed = [this](const flow &fl) {
@@ -57,6 +56,32 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 		}
 		update();
 	};
+}
+
+void fabric::learn(const early &e)
+{
+	if (!m_sys.tables().learn(e.mac, e.vid, e.port))
+		return;
+	learned++;
+	if (trace)
+		fprintf(stderr, "FAB: learned %02x:%02x:%02x:%02x:%02x:%02x VLAN %u on port %u\n",
+			e.mac[0], e.mac[1], e.mac[2], e.mac[3], e.mac[4], e.mac[5], e.vid, e.port);
+}
+
+void fabric::tick()
+{
+	m_rldp.trace = trace;
+	m_rldp.tick();
+	if (m_early.empty())
+		return;
+	auto const old = std::chrono::steady_clock::now() - std::chrono::milliseconds(250);
+	std::erase_if(m_early, [&](const early &e) {
+		if (m_sys.link(e.port) == rtl837x_system::LINK_DOWN)
+			return e.at < old;
+		learn(e);
+		return true;
+	});
+	update();
 }
 
 std::vector<u32> fabric::inputs() const

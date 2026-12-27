@@ -220,6 +220,7 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 	if (phys_port >= 10 || m_link[phys_port] == speed)
 		return;
 	m_link[phys_port] = speed;
+	m_tables.flush(1u << phys_port, true);	// for another speed, too: the link goes in between
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
 	model_los();
 	m_cpu.set_int0(true);		// the falling edge IT0 waits for; released after a slice

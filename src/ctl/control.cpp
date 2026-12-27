@@ -484,7 +484,7 @@ std::string controller::run_until(const std::vector<std::string> &w)
 // frame in on a forwarding port (MSTP_STATES 11) teaches the L2 table its
 // unicast source in its VLAN - the frame's tag, else the port's PVID. No
 // ageing here (the fabric ages entries by idle flows): an entry stays until
-// the firmware flushes it.
+// the firmware flushes it, or the port loses its link.
 void controller::learn(unsigned p, const std::vector<u8> &f)
 {
 	switch_core &c = m_sys->core();
