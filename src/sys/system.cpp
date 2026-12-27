@@ -137,24 +137,36 @@ void rtl837x_system::seed_chip()
 // every LACP port (lacp_link_change()) once a second.
 void rtl837x_system::model_links()
 {
+	for (auto &p : m_board.ports)
+		m_copper |= 1u << p.phys;
+	for (auto &c : m_board.sfp)
+		m_copper &= ~(1u << c.phys);
+	m_core.phy_written = [this](u8 p, u8 mmd, u16 reg, u16 was) {
+		if (!(m_copper >> p & 1) || mmd != 31 || reg != 0xa610 || phy_off(p) == bool(was & 0x0800))
+			return;
+		if (m_link[p] != LINK_DOWN)
+			link_changed(p);
+		if (phy_switched)
+			phy_switched(p);
+	};
 	m_core.on_write(0x5f88, [this](u32 v) { return m_core.reg(0x5f88) & ~v; });
 	m_core.on_read(0x63e8, [this](u32 v) {
 		u32 up = 0;
 		for (unsigned i = 0; i < 10; i++)
-			if (m_link[i] != LINK_DOWN)
+			if (link(i) != LINK_DOWN)
 				up |= i < 8 ? 1u << (16 + i) : 1u << (i - 8 + 8);
 		return (v & ~0x00ff0300u) | up;
 	});
 	m_core.on_read(0x63f0, [this](u32) {
 		u32 v = 0;
 		for (unsigned i = 0; i < 8; i++)
-			v |= u32(m_link[i] == LINK_DOWN ? 0 : m_link[i] & 0xf) << (4 * i);
+			v |= u32(link(i) == LINK_DOWN ? 0 : link(i) & 0xf) << (4 * i);
 		return v;
 	});
 	m_core.on_read(0x63f4, [this](u32) {
 		u32 v = 0;
 		for (unsigned i = 8; i < 10; i++)
-			v |= u32(m_link[i] == LINK_DOWN ? 0 : m_link[i] & 0xf) << (4 * (i - 8));
+			v |= u32(link(i) == LINK_DOWN ? 0 : link(i) & 0xf) << (4 * (i - 8));
 		return v;
 	});
 }
@@ -224,6 +236,12 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 	if (phys_port >= 10 || m_link[phys_port] == speed)
 		return;
 	m_link[phys_port] = speed;
+	if (!phy_off(phys_port))
+		link_changed(phys_port);
+}
+
+void rtl837x_system::link_changed(unsigned phys_port)
+{
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
 	model_los();
 	m_cpu.set_int0(true);		// the falling edge IT0 waits for; released after a slice

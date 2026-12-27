@@ -482,11 +482,25 @@ int main(int argc, char **argv)
 		fprintf(stderr, "rtlsim: %s\n", e.what());
 		return 1;
 	}
+	// The CPU's frames go out of ports that are there and have a link.
+	u16 there = 0;
+	auto peers = [&sys, &there] {
+		sys.nic().peers = 0;
+		for (unsigned p = 0; p < 10; p++)
+			sys.nic().peers |= u16((there >> p & 1) && sys.link(p) != rtl837x_system::LINK_DOWN) << p;
+	};
 	if (wire) {
 		if (sys.link(nic_port) == rtl837x_system::LINK_DOWN)
 			sys.set_link(nic_port, 2);
-		sys.nic().peers = 1u << nic_port;
+		there = 1u << nic_port;
+		peers();
 	}
+	// A port that the firmware switches off is down for its peer, too.
+	sys.phy_switched = [&](unsigned p) {
+		if (ofp && int(p) != nic_port)
+			ofp->port_off(p, sys.phy_off(p));
+		peers();
+	};
 	if (ofp) {
 		ofp->trace = trace_of;
 		ofp->port_status = [&](unsigned p, bool exists, bool up) {
@@ -497,7 +511,8 @@ int main(int argc, char **argv)
 				if (lp == p && sp != rtl837x_system::LINK_DOWN)
 					speed = sp;
 			sys.set_link(p, up ? speed : rtl837x_system::LINK_DOWN);
-			sys.nic().peers = (sys.nic().peers & ~(1u << p)) | (u16(exists && up) << p);
+			there = (there & ~(1u << p)) | (u16(exists) << p);
+			peers();
 		};
 	}
 	sys.nic().transmit = [&](unsigned p, const std::vector<u8> &f) {
@@ -533,7 +548,7 @@ int main(int argc, char **argv)
 		if (wire)
 			wire->poll([&](const u8 *f, size_t n) {
 				rma const fate = rma_fate(sys.core(), f, n);
-				if (fate != rma::DROP)
+				if (fate != rma::DROP && sys.link(nic_port) != rtl837x_system::LINK_DOWN)
 					sys.nic().receive(nic_port, f, n, fate == rma::TRAP);
 			});
 		if (ofp) {

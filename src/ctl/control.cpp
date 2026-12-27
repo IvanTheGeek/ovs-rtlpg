@@ -242,6 +242,7 @@ void controller::attach()
 	s.flash().part_timings();		// the board's part, from its datasheet (flashctl.cpp)
 	s.flash().keep_before = true;
 	s.flash_busy_check = m_opt.flash_timing;
+	s.phy_switched = [this](unsigned) { peers(); };
 	s.early_reset_hang = m_opt.early_reset_hang;
 	s.switch_init_reg = m_opt.switch_init_reg;
 	s.switch_init_mask = m_opt.switch_init_mask;

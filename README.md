@@ -15,7 +15,8 @@ whole thing behaves as a real managed switch with an IP. See
 - The 8051 (MAME's mcs51/DW8051 core) with the RTL837x's code banking.
 - The flash chip (SPI-NOR), so the saved config and firmware updates persist.
 - The switch core: the register handshake, SerDes, SMI/PHY, and the VLAN / L2 /
-  counter tables.
+  counter tables. A port that the firmware switches off has no link, and
+  neither has what is on it.
 - The CPU-port NIC, the I2C master and SFP modules, and (on PoE boards) an
   RTL8238B PoE-controller stub.
 - The fabric: a compiler from the chip's register state to an OpenFlow flow
@@ -261,6 +262,8 @@ beside this checkout. They use this repository's simulator and libraries
   flows, and by the ways around them: forwarded, trapped to the CPU, dropped.
 - **`tests/trunk`** does the same with a trunk group: a frame goes out of one of
   its ports, and never back into it.
+- **`tests/phy`** switches a port's PHY off and on: its link, its frames, and
+  the port on the OpenFlow switch.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 - **`tests/boards`** has `tools/mkboard.py` draft one board from each form

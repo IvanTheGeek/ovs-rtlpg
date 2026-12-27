@@ -50,10 +50,18 @@ public:
 
 	// Link state of a physical port (0-9): a speed code as REG_LINKS has it
 	// (0 10M, 1 100M, 2 1G, 4 10G, 5 2.5G, 6 5G), or LINK_DOWN. A change
-	// pulses INT0, the firmware's link interrupt.
+	// pulses INT0, the firmware's link interrupt. set_link() is the cable, or
+	// the port's peer. A copper port also needs its PHY on. The firmware
+	// switches one off with bit 11 of its register 0xa610 in MMD 31: for a
+	// port that is disabled (RTLPlayground's phy_set_speed()), for a second
+	// before a cable test, whose link goes and comes back by it (its commit
+	// 4050555), and all of them for a moment as it starts (rtl837x_init.c).
+	// phy_switched is told.
 	static constexpr int LINK_DOWN = -1;
 	void set_link(unsigned phys_port, int speed);
-	int link(unsigned phys_port) const { return phys_port < 10 ? m_link[phys_port] : LINK_DOWN; }
+	int link(unsigned phys_port) const { return phys_port < 10 && !phy_off(phys_port) ? m_link[phys_port] : LINK_DOWN; }
+	bool phy_off(unsigned phys_port) const { return (m_copper >> phys_port & 1) && (m_core.phy(u8(phys_port), 31, 0xa610) & 0x0800); }
+	std::function<void(unsigned phys_port)> phy_switched;
 
 	// What drives a GPIO input pin (0-63) from outside; pins nobody drives
 	// read 1 (pulled up), so an empty SFP cage reads "no module".
@@ -173,7 +181,9 @@ private:
 	std::unique_ptr<util::disasm_interface> m_dasm;
 	chip_identity const &m_id = m_board.id;
 	u8 m_len[256] = {};
-	int m_link[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+	int m_link[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};	// the cables
+	u16 m_copper = 0;		// ports with a PHY: the board's, but for its SFP cages
+	void link_changed(unsigned phys_port);
 	bool m_int0_pulse = false;
 	bool m_window_off = false;		// bank window unmapped: the flash is busy
 	u64 m_reported_op = ~0ull;		// the operation (its start) last reported

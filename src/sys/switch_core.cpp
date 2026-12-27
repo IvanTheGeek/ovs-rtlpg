@@ -150,8 +150,12 @@ void switch_core::execute(u8 cmd)
 		if (mmd == 30 && r == 0x3f8)
 			v &= ~0x8000;
 		for (u8 p = 0; p < 9; p++)
-			if (mask & (1 << p))
+			if (mask & (1 << p)) {
+				u16 const was = phy(p, mmd, r);
 				set_phy(p, mmd, r, v);
+				if (phy_written)
+					phy_written(p, mmd, r, was);
+			}
 		if (trace)
 			fprintf(stderr, "PHY W mask=%03x %d.%04x = %04x\n", mask, mmd, r, v);
 		break;
