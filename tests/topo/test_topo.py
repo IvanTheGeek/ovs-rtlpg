@@ -32,7 +32,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rtlsim", default=os.path.join(HERE, "../../build/rtlsim"))
     a = ap.parse_args()
-    d = tempfile.mkdtemp(prefix="rtlsim-topo-")
+    d = tempfile.tempdir = tempfile.mkdtemp(prefix="rtlsim-topo-")		# Net()'s folders go there, too: one that is refused leaves its own
     image, board = os.path.join(d, "loop.bin"), os.path.join(d, "board.json")
     with open(image, "wb") as f:
         f.write(IMAGE)
