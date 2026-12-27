@@ -62,6 +62,20 @@ def periods(rtlsim, image):
               f"{name}, awake: the same, to an instruction {[sorted(set(got[c, False])) for c in want]}")
 
 
+def unwatched(rtlsim, image):
+    """Timer 0 reloads every 200 cycles, 75 times in each of the sleeps that Timer 2 ends after 15003"""
+    write(image, main(movs(CKCON=0x08, TMOD=0x02, TH0=0x38, TL0=0x38, RCAP2L=0x77, RCAP2H=0xec, TL2=0x77, TH2=0xec, T2CON=4, TCON=0x10, IE=0xa0)),
+          {T2: NOP + CLR_TF2 + RETI})
+    with Sim(image, rtlsim=rtlsim, args=["--quiet"]) as s:
+        count, out = [], []
+        for _ in range(6):
+            s.run_until_pc(f"{T2 + 1:#x}", 20)
+            count.append(s.peek("s:0x8a", 1)[0])
+            out.append(s.peek("s:0x88", 1)[0] & 0x20)
+    check(all(out) and [(b - a) % 200 for a, b in zip(count, count[1:])] == [3] * 5,
+          f"Timer 0 reloaded in a sleep that Timer 2 ends: it has run out, and its count is right {count}")
+
+
 def woken(rtlsim, image):
     write(image, main(movs(TCON=0x01, SCON=0x50, IE=0x91)), {0x03: NOP + RETI, UART: NOP + b"\xc2\x98" + RETI})	# INT0 by its edge; clr RI
     with Sim(image, rtlsim=rtlsim, args=["--quiet"]) as s:
@@ -106,4 +120,4 @@ def banked(rtlsim, image):
 
 
 if __name__ == "__main__":
-    sys.exit(results("test_timers", periods, woken, characters, banked))
+    sys.exit(results("test_timers", periods, unwatched, woken, characters, banked))
