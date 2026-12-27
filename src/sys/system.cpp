@@ -126,6 +126,19 @@ void rtl837x_system::seed_chip()
 	m_core.on_read(0x000c, [rev](u32 v) { return (v & 0xa0000) == 0xa0000 ? (v & ~0xff00u) | (u32(rev) << 8) : v; });
 }
 
+// A copper port's PHY has the link, too, in register 0xa434 of MMD 31: Linux's
+// RTL_PHYSR (drivers/net/phy/realtek), which RTLPlayground reads the same way
+// for port N show, state.port.N.duplex and LLDP. Bit 2 is the link, bit 3 full
+// duplex, and bits 10:9 and 5:4 are the speed, with the codes of LINKS below.
+// Without a link the speed reads as none of them: an RTL8221B, read under
+// Linux, had 0x1600 then, and 0x12dc at 2.5G. Its other bits (negotiation on,
+// master, pause, crossover) aren't modelled and read 0; every link is full
+// duplex.
+static u16 phy_status(int speed)
+{
+	return speed == rtl837x_system::LINK_DOWN ? 0x0600 : u16((speed & 0xc) << 7 | (speed & 3) << 4 | 0x000c);
+}
+
 // Link registers (rtl837x_port.c, rtlplayground.c check_links()):
 // LINKS_STS 0x63e8 has link-up bits, physical ports 0-7 at bits 16-23 and
 // 8-9 at bits 8-9; LINKS 0x63f0 a 4-bit speed code per port 0-7 (port i at
@@ -141,6 +154,9 @@ void rtl837x_system::model_links()
 		m_copper |= 1u << p.phys;
 	for (auto &c : m_board.sfp)
 		m_copper &= ~(1u << c.phys);
+	for (u8 p = 0; p < 10; p++)
+		if (m_copper >> p & 1)
+			m_core.set_phy(p, 31, 0xa434, phy_status(link(p)));
 	m_core.phy_written = [this](u8 p, u8 mmd, u16 reg, u16 was) {
 		if (!(m_copper >> p & 1) || mmd != 31 || reg != 0xa610 || phy_off(p) == bool(was & 0x0800))
 			return;
@@ -243,6 +259,8 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 void rtl837x_system::link_changed(unsigned phys_port)
 {
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
+	if (m_copper >> phys_port & 1)
+		m_core.set_phy(u8(phys_port), 31, 0xa434, phy_status(link(phys_port)));
 	model_los();
 	m_cpu.set_int0(true);		// the falling edge IT0 waits for; released after a slice
 	m_int0_pulse = true;

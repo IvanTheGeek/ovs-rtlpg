@@ -109,7 +109,7 @@ regression tests, and ucsim on the same binaries.
 | 0x80, 0x9a-0x9e, 0xa9-0xaf, 0xb1/0xb2, 0xbc | flash controller | SPI-NOR model over a file (`src/sys/flash_dev.h`, MIT; written for RTLPlayground's host tests and kept here): erase granularity, page-program wrap, chip-size wrap, JEDEC ID from the board JSON |
 | 0xa0-0xa7 | switch register handshake | `EXEC_GO` 1/3 = reg read/write (16-bit addr, 32-bit data) → register file; `EXEC_STATUS` reads 0 at once |
 | 0x93/0x94 + EXEC 5/7 | SerDes | register store; link state from the PHY model |
-| 0xc2-0xc5 + EXEC 9/11 | SMI / MDIO | register store for each PHY; a copper port whose PHY is switched off (MMD 31 0xa610 bit 11) has no link |
+| 0xc2-0xc5 + EXEC 9/11 | SMI / MDIO | register store for each PHY; a copper port whose PHY is switched off (MMD 31 0xa610 bit 11) has no link, and its status register (0xa434) has the link's speed and duplex |
 | 0xb3-0xb7 | NIC ring | CPU-port frames in and out (see Layer 3) |
 | others | — | stored, and logged once as "unmodelled" |
 

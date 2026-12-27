@@ -263,7 +263,7 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/trunk`** does the same with a trunk group: a frame goes out of one of
   its ports, and never back into it.
 - **`tests/phy`** switches a port's PHY off and on: its link, its frames, and
-  the port on the OpenFlow switch.
+  the port on the OpenFlow switch; and reads what the PHY says of the link.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 - **`tests/boards`** has `tools/mkboard.py` draft one board from each form
