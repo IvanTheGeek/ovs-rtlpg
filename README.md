@@ -217,6 +217,8 @@ new, the VM booting it) are in [rtlpg-tests](https://github.com/sirmick/rtlpg-te
 beside this checkout. They use this repository's simulator and libraries
 (`build/rtlsim`, `boards/`, `tools/` with `simconsole.py` and `rtlswitch.py`, `tests/rtlsim_ctl.py`).
 
+- **`tests/topo`** has `rtlswitch.py` read a topology: a board's module, and
+  the cables' names.
 - **`tests/isa`** builds each program with SDCC (small/medium/large/stack-auto)
   and compares rtlsim's output with the host build's.
 - **`tests/nic`** floods `--nic` with frames: the firmware's clock doesn't

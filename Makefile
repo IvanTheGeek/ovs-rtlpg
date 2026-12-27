@@ -68,6 +68,7 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	$(MAKE) -C tests/flashbusy RTLSIM=$(abspath $(BUILD)/rtlsim) SDCC_DIR=$(SDCC_DIR)
 	python3 tests/options/test_options.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/flashbusy/test_busy_control.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/topo/test_topo.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/cov/test_cov.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/rldp/test_rldp.py --rtlsim $(BUILD)/rtlsim
 ifneq ($(FW_IMAGE),)

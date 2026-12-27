@@ -165,11 +165,16 @@ class Net:
         self.hostport = {}				# host -> (switch, front)
         sws = topo.get("switches") or {}
         for i, (name, sw) in enumerate(sws.items()):
+            if len(ifname(prefix, name) + "-c-1") > 15:	# the veths' names end in the port: cut, they clash
+                raise SystemExit(f"rtlswitch: switch name {name!r} is too long: at most {15 - len(prefix) - 5} characters")
             sw = sw or {}
             board = sw.get("board", DEFAULT_BOARD)
             b = json.load(open(board))
             if i:	# a chip of its own (the chip's UUID: its MAC is derived from it)
                 b["uuid"] = hex(int(b.get("uuid", "0"), 16) ^ (i << 8))
+                for p in b["ports"]:	# a module's path is relative to the board file, which moves
+                    if (p.get("sfp") or {}).get("module"):
+                        p["sfp"]["module"] = os.path.join(os.path.dirname(os.path.abspath(board)), p["sfp"]["module"])
                 board = os.path.join(self.dir, f"{name}.json")
                 json.dump(b, open(board, "w"))
             extra = [*(["--flash", os.path.abspath(sw["flash"])] if sw.get("flash") else []), *sw.get("args", [])]
