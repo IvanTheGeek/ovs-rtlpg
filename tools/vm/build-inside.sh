@@ -64,7 +64,7 @@ EOT
 mcopy -i $W/boot.img $R/boot/vmlinuz-virt $R/boot/initramfs-virt $W/syslinux.cfg /usr/share/syslinux/ldlinux.c32 ::/
 syslinux --install $W/boot.img
 rm -rf $R/boot/*
-ROOT_MB=$(( $(du -sm $R | cut -f1) * 13 / 10 + 32 ))
+ROOT_MB=$(( $(tar -C $R -cf - . | wc -c) / 1048576 * 13 / 10 + 32 ))	# not du: on ZFS it misses what was just written
 mkfs.ext4 -q -L rtlswroot -d $R $W/root.img ${ROOT_MB}M
 TOTAL=$(( 1 + 32 + ROOT_MB ))
 dd if=/dev/zero of=$W/disk.raw bs=1M count=$TOTAL status=none
