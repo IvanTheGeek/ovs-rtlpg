@@ -599,8 +599,8 @@ bool controller::request(const std::string &line, std::string &reply)
 			// the CPU as it came in, with no 802.1Q tag
 			bool const igmp = f.size() >= 24 && f[12] == 0x08 && f[13] == 0x00 && f[23] == 2 &&
 					  (m_sys->core().reg(u16(0x52a0 + 4 * p)) & 0x2a) == 0x2a;
-			rma const fate = rma_fate(m_sys->core(), p, f.data(), f.size());
-			if (m_sys->link(p) != rtl837x_system::LINK_DOWN && f.size() >= 14 && fate != rma::DROP)
+			rma const fate = rma_fate(m_sys->core(), f.data(), f.size());
+			if (m_sys->link(p) != rtl837x_system::LINK_DOWN && f.size() >= 14 && fate == rma::FORWARD)
 				learn(p, f);
 			if (m_sys->link(p) == rtl837x_system::LINK_DOWN || fate == rma::DROP)
 				reply = "ok dropped";			// nothing arrives on a port without a link
