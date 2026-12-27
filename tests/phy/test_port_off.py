@@ -95,7 +95,7 @@ class Ovs:
             self.buf += got
             while len(self.buf) >= 8 and len(self.buf) >= (n := int.from_bytes(self.buf[2:4], "big")):
                 kind, xid, body, self.buf = self.buf[1], int.from_bytes(self.buf[4:8], "big"), self.buf[8:n], self.buf[n:]
-                if kind == 18:		# MULTIPART_REQUEST: which ports there are
+                if kind == 18 and body[:2] == b"\0\x0d":		# MULTIPART_REQUEST, PORT_DESC: which ports there are
                     self.send(19, struct.pack("!HH4x", 13, 0) + b"".join(map(self.desc, self.down)), xid)
                 elif kind == 16:	# PORT_MOD
                     no, mac, config, mask = struct.unpack_from("!I4x6s2xII", body)
