@@ -31,10 +31,10 @@ logged ("unmodelled").
 | Part | How sure | Not modelled, or open |
 |---|---|---|
 | VLANs, PVIDs, accepted frame types, ingress filter, isolation | from the firmware | |
-| The L2 table: layout, lookup, walk, flush | from the firmware; deletes and what a read leaves behind measured on an RTL8372 and an RTL8373 | Which addresses share a bucket (the hash isn't the chip's), the 64-entry overflow table, the register for the ageing time (300 s here, `--ageing`); whether a port's addresses go with its link (here they stay until they age out or are heard elsewhere) |
+| The L2 table: layout, lookup, walk, flush; a port that loses its link forgets the addresses it learned | from the firmware; deletes and what a read leaves behind measured on an RTL8372 and an RTL8373, the lost link on an RTL8373 | Which addresses share a bucket (the hash isn't the chip's), the 64-entry overflow table, the register for the ageing time (300 s here, `--ageing`) |
 | STP's port states: only a forwarding port passes frames | from the firmware; BPDUs on a blocked port measured, RTL8373 | The learning state learns nothing here |
 | BPDUs, LACP, LLDP: passed on, kept for the CPU, or dropped | measured, RTL8373 (`src/sys/rma.h`) | Whether a trapped frame's source is learned (not here) |
-| Link aggregation, static and LACP: a group's ports are one link | from the firmware's documents, with real switches (`src/sys/trunk.h`) | The hash that picks the port, so which cable a conversation takes, and the firmware's setting for it |
+| Link aggregation, static and LACP: a group's ports are one link | from the firmware's documents, with real switches (`src/sys/trunk.h`) | The hash that picks the port, so which cable a conversation takes, and the firmware's setting for it; whether the addresses learned on a port stay when its link goes and the group has others (here they go) |
 | IGMP snooping and IPv4 multicast | measured, RTL8372 and RTL8373 ([igmp-multicast.md](igmp-multicast.md)) | The flood mask for unknown groups, the chip's router ports; IGMPv3 on a switch |
 | Loop detection | the probe and the registers measured, RTL8373 (`src/sys/rldp.h`) | |
 | A port's counters: its frames and bytes, with `--ofp` and `--nic`, from 0 after a chip reset | measured, RTL8372 (`src/sys/tables.h`) | Which frames were unicast, multicast or broadcast, how long they were, errors and drops: all of these read 0 |

@@ -18,6 +18,8 @@
 // Not known: the hash. Here it is Open vSwitch's, of the MACs, the VLAN, the IP
 // addresses and the TCP ports, the same in both directions, and what the
 // firmware sets for a group (TRK_HASH_CTRL, 0x4f48 + 4 * group) isn't followed.
+// Nor whether the addresses learned on a member stay when its link goes and
+// the group has others: here they go, as any port's, and are learned anew.
 // The frames that rtlsim switches by itself, the CPU's, take the lowest member.
 #ifndef RTLSIM_TRUNK_H
 #define RTLSIM_TRUNK_H

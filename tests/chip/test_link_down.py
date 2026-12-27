@@ -7,8 +7,9 @@ The image sets the switch up, with a static address on a port, and idles.
 Under --control, frames teach the L2 table more of them there and on another
 port. Then the first port loses its link, or gets another speed, for which a
 real link goes and comes back: what was learned there is gone, and nothing
-else is. The firmware can have the chip forget a port's addresses, too, which
-is the same code here.
+else is. The same when the firmware switches the port off, and when the port is
+one of a trunk group's. The firmware can have the chip forget a port's
+addresses, too, which is the same code here.
 
 With --ofp, the test stands in for Open vSwitch, which has flows for each
 address in the table. They go with the link, too, and a frame that was on its
@@ -34,6 +35,11 @@ def check(got, want, msg):
 def reg(addr, val):
     """The SFRs a firmware writes for a switch register, in order (src/sys/switch_core.h)"""
     return list(zip((0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa0), (*addr.to_bytes(2, "big"), *val.to_bytes(4, "big"), 3)))
+
+
+def power(port, on):
+    """... and for a port's PHY: its power, register 0xa610 in MMD 31, as RTLPlayground writes it"""
+    return list(zip((0xc2, 0xc3, 0xc4, 0xc5, 0xa6, 0xa7, 0xa0), (0xa6, 0x10, 31 << 3 | 1 << port >> 8, 1 << port & 0xff, 0x20 if on else 0x28, 0x58, 11)))
 
 
 def image(path):
@@ -162,6 +168,16 @@ def main():
             def forget(ports, what=0):
                 """As a firmware does: L2_FLUSH_CNF, which entries, and L2_FLUSH_CTRL"""
                 poke(reg(0x53dc, what) + reg(0x53d4, 1 << 16 | ports))
+            sim.link(Q, True)
+            teach(Q, A)
+            poke(power(P, False))
+            check(table(), {S: P, A: Q}, "the firmware switches the first port off: gone, though its cable is in")
+            poke(power(P, True))
+            teach(P, B)
+            check(table(), {S: P, A: Q, B: P}, "on again: the port learns")
+            poke(reg(0x4f38, 1 << P | 1 << Q))		# TRK_MBR_CTRL
+            sim.link(P, False)
+            check(table(), {S: P, A: Q}, "the two as a trunk group: the first port's go with its link, the other's don't")
             sim.link(P, True)
             sim.link(Q, True)
             teach(P, B)
