@@ -120,6 +120,7 @@ private:
 	void skip_reload(u8 &tl, u8 th, u32 n, int timer);
 
 	u8 m_mpage = 0, m_psbank = 0, m_eie = 0, m_eip = 0, m_exif = 0;
+	u32 m_idle_rest = 0;			// cycles slept that no timer at clk/12 has counted yet
 	bool m_tx_busy = false;
 	u64 m_tx_done = 0;			// cycles_total when TI sets
 	std::deque<std::pair<u64, u8>> m_rxq;	// bytes on the wire, by arrival

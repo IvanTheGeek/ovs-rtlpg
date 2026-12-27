@@ -268,6 +268,8 @@ beside this checkout. They use this repository's simulator and libraries
   address tables, the flash's commands, and where the CPU's frames go.
 - **`tests/multicast`** follows a stream to an IP multicast group in the table,
   one that isn't, and one with an entry for a single sender.
+- **`tests/cpu`** has small programs for the 8051: its timers keep time while
+  it sleeps.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 - **`tests/boards`** has `tools/mkboard.py` draft one board from each form

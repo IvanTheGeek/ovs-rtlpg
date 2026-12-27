@@ -221,12 +221,16 @@ bool rtl837x_cpu::idle_skip()
 	}
 	if (dist < 16)
 		return false;
+	// a timer at clk/12 counts every third cycle: what one jump leaves over counts in the next
+	u32 const n = dist + m_idle_rest;
+	m_idle_rest = n % 3;
+	auto counts = [&](int bit) -> u32 { return BIT(ckcon, bit) ? dist : n / 3; };
 	if (t0)
-		update_timer_t0(dist / per(3));
+		update_timer_t0(counts(3));
 	if (t1)
-		update_timer_t1(dist / per(4));
+		update_timer_t1(counts(4));
 	if (t2)
-		m_t2 += dist / per(5);
+		update_timer_t2(BIT(m_t2con, T2CON_RCLK) || BIT(m_t2con, T2CON_TCLK) ? 2 * dist : counts(5));
 	m_icount -= dist;
 	idle_skipped += dist;
 	cycles_total += dist;
