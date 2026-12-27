@@ -14,7 +14,7 @@ as often as its period fits into the cycles that ran:
 - Timer 2 without an interrupt of its own, while Timer 0 does the waking.
 
 In an ordinary run: under --control the time is kept in another way, exactly
-(exact_time in rtl837x_cpu.h).
+(exact_time in rtl837x_cpu.h), and test_timers.py is for that.
 """
 import re, subprocess, sys
 from program import RETI, check, main, movs, results, write
@@ -44,13 +44,15 @@ def tick(rtlsim, image):
 def timers(rtlsim, image):
     for name, vector, setup, enable, t_m in (
             ("Timer 0", 0x0b, dict(TMOD=0x02, TH0=0x38, TCON=0x10), 0x82, 3),
+            ("Timer 0's upper half", 0x1b, dict(TMOD=0x03, TCON=0x40), 0x88, 3),		# split in two
             ("Timer 1", 0x1b, dict(TMOD=0x20, TH1=0x38, TCON=0x40), 0x88, 4),
             ("Timer 2", 0x2b, timer2(0x10000 - 200), 0xa0, 5)):
+        counts = 256 if setup.get("TMOD") == 0x03 else 200
         for clk in (12, 4):
-            period = 200 * clk // 4
+            period = counts * clk // 4
             write(image, main(movs(CKCON=(clk == 4) << t_m, **setup, IE=enable)), {vector: (CLR_TF2 if vector == 0x2b else b"") + SEND + RETI})
             n, ran = ticks(rtlsim, image, 20_000_000)
-            check(abs(n - ran / period) <= 1, f"{name} at clk/{clk}, every 200 counts: {n} of {ran / period:.0f}")
+            check(abs(n - ran / period) <= 1, f"{name} at clk/{clk}, every {counts} counts: {n} of {ran / period:.0f}")
 
 
 def polled(rtlsim, image):

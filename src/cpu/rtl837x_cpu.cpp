@@ -124,12 +124,6 @@ u64 rtl837x_cpu::uart_next() const
 	return t;
 }
 
-void rtl837x_cpu::ext_irq(int n)
-{
-	if (n >= 2 && n <= 5)
-		m_exif |= 1 << (n + 2);
-}
-
 // The extended sources rank below the standard ones at the same priority
 // level, so they are polled after check_irqs() declined to take one.
 bool rtl837x_cpu::take_ext_irq()
@@ -139,6 +133,7 @@ bool rtl837x_cpu::take_ext_irq()
 	u8 const pend = (m_exif >> 4) & m_eie & 0x0f;
 	if (!pend)
 		return false;
+	manage_idle_on_interrupt(pend);		// it ends a sleep, as check_irqs() has it for the others
 	int src = -1, prio = -1;
 	for (int i = 0; i < 4; i++) {
 		if (BIT(pend, i) && int(BIT(m_eip, i)) > prio) {
@@ -180,16 +175,21 @@ bool rtl837x_cpu::idle_skip()
 		default: return 0x100 - tl;
 		}
 	};
+	// Timer 0 split in two (mode 3): TH0 is a timer of its own, with Timer 1's TR1 and
+	// interrupt, and Timer 1 runs without either
+	bool const split = (m_tmod & 3) == 3, th0 = split && BIT(m_tcon, TCON_TR1);
 	bool const t0 = BIT(m_tcon, TCON_TR0) && !BIT(m_tmod, TMOD_CT0);
-	bool const t1 = BIT(m_tcon, TCON_TR1) && !BIT(m_tmod, TMOD_CT1);
+	bool const t1 = (split || BIT(m_tcon, TCON_TR1)) && !BIT(m_tmod, TMOD_CT1);
 	bool const t2 = BIT(m_t2con, T2CON_TR2) && !BIT(m_t2con, T2CON_CT2);
 	if (t0 && BIT(m_ie, IE_T0))
 		limit(t01_left(m_tmod & 3, m_th0, m_tl0), per(3));
-	if (t1 && BIT(m_ie, IE_T1))
+	if (th0 && BIT(m_ie, IE_T1))
+		limit(0x100 - m_th0, per(3));
+	if (t1 && !split && BIT(m_ie, IE_T1))
 		limit(t01_left((m_tmod >> 4) & 3, m_th1, m_tl1), per(4));
 	if (t2 && BIT(m_ie, 5))	// ET2 is IE.5 (the core's IE_T2 enum says 6)
 		limit(0x10000 - m_t2, per(5));
-	if (!t0 && !t1 && !t2)
+	if (!t0 && !th0 && !t1 && !t2)
 		dist = m_icount;	// asleep for good: nothing but an external line wakes it
 	if (uart_timing) {		// wake for the UART's next event
 		u64 const next = uart_next();
@@ -206,7 +206,7 @@ bool rtl837x_cpu::idle_skip()
 		bool const baud = BIT(m_t2con, T2CON_RCLK) || BIT(m_t2con, T2CON_TCLK);
 		if (t0 && (m_tmod & 3) == 2)
 			skip_reload(m_tl0, m_th0, dist / per(3), 0);
-		else if (t0)
+		else if (t0 || th0)
 			update_timer_t0(dist / per(3));
 		if (t1 && ((m_tmod >> 4) & 3) == 2)
 			skip_reload(m_tl1, m_th1, dist / per(4), 1);
@@ -225,7 +225,7 @@ bool rtl837x_cpu::idle_skip()
 	u32 const n = dist + m_idle_rest;
 	m_idle_rest = n % 3;
 	auto counts = [&](int bit) -> u32 { return BIT(ckcon, bit) ? dist : n / 3; };
-	if (t0)
+	if (t0 || th0)
 		update_timer_t0(counts(3));
 	if (t1)
 		update_timer_t1(counts(4));

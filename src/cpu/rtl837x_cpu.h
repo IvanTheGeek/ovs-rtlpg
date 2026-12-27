@@ -10,7 +10,8 @@
 //   write, and bytes queued with uart_rx_queue() arrive one a character time.
 // - DS80C320-style extended interrupts: enables EIE (0xe8), priorities EIP
 //   (0xf8), flags IE2..IE5 in EXIF (0x91) bits 4..7, which software clears;
-//   vectors 0x43, 0x4b, 0x53, 0x5b.
+//   vectors 0x43, 0x4b, 0x53, 0x5b. The chip has no source for them, software
+//   sets the flags (RTLPlayground's doc/sched/hardware.md).
 // - Code banking (PSBANK, 0x96) is the system's: it maps program space.
 #ifndef RTLSIM_RTL837X_CPU_H
 #define RTLSIM_RTL837X_CPU_H
@@ -51,8 +52,6 @@ public:
 	void uart_rx_queue(const std::string &bytes);
 	size_t uart_rx_pending() const { return m_rxq.size(); }
 	std::function<void(u8 c, bool ri)> uart_lost;
-	// Raise an extended interrupt request: n = 2..5 (EXIF IE2..IE5).
-	void ext_irq(int n);
 	void set_int0(bool asserted) { set_input_line(MCS51_INT0_LINE, asserted ? ASSERT_LINE : CLEAR_LINE); }
 	void set_int1(bool asserted) { set_input_line(MCS51_INT1_LINE, asserted ? ASSERT_LINE : CLEAR_LINE); }
 

@@ -80,6 +80,8 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	python3 tests/chip/test_cpu_frames.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/multicast/test_multicast.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/cpu/test_sleep.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/cpu/test_timers.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/cpu/test_interrupts.py --rtlsim $(BUILD)/rtlsim
 ifneq ($(FW_IMAGE),)
 	python3 tests/fw/test_control.py $(FW_IMAGE) $(FWB) --rtlsim $(BUILD)/rtlsim
 	python3 tools/mcprobe.py $(FW_IMAGE) --rtlsim $(BUILD)/rtlsim
