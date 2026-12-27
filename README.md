@@ -221,6 +221,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/fw`** drives a firmware image through control mode
   (`test_control.py`) and the early-reset hang model (`test_early_reset.py`).
 - **`tests/flash`** is the flash model's own test, on the host.
+- **`tests/cpu`** has small programs for the 8051: its timers keep time while
+  it sleeps.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 
