@@ -1,7 +1,7 @@
 # rtlsim
 
-> This is the branch `ours` of IvanTheGeek's fork: sirmick's `main` with the changes that [OURS.md](OURS.md) lists, under
-> the same [MIT license](LICENSE).
+> This is `main-itg`, IvanTheGeek's version: sirmick's `main` with the changes that [CHANGES.md](CHANGES.md) lists, under
+> the same [MIT license](LICENSE). This fork's `main` is sirmick's, unchanged.
 
 An RTL837x Ethernet switch, simulated by running the real, unmodified
 RTLPlayground firmware on an emulated 8051 and reproducing the switch chip

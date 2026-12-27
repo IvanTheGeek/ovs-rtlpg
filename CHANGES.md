@@ -1,11 +1,11 @@
 # What this branch adds to sirmick's main
 
-The simulator is [sirmick's](https://github.com/sirmick/ovs-rtlpg). This branch, `ours`, is its `main` (`b339f7b`) with
-the changes below. Each is on a branch of its own, so that any of them can go there alone. All start from that `main`,
-but for two that go on top of another change. The last column has the pull requests that are open there.
+The simulator is [sirmick's](https://github.com/sirmick/ovs-rtlpg). This branch, `main-itg`, is its `main` (`b339f7b`)
+with the changes below. Each is on a branch of its own, so that any of them can go there alone. All start from that
+`main`, but for two that go on top of another change. The last column has the pull requests that are open there.
 
-A firmware test that comes out differently on this branch than on `main` should be explained by a line of this table.
-If none does, the fault is likely ours.
+A firmware test that comes out differently on this branch than on `main` should be explained by a line of this table. If
+none does, the fault is likely in this branch.
 
 **What the simulated switch does**
 
@@ -30,8 +30,8 @@ If none does, the fault is likely ours.
 | The switch VM is built on Alpine 3.24 | `vm-alpine` | |
 | README: the firmware's default address | `readme-address` | |
 
-`make test` has a test for each but the last two. The firmware tests that go with the first two are on the branch `ours`
-of [IvanTheGeek/rtlpg-tests](https://github.com/IvanTheGeek/rtlpg-tests/tree/ours).
+`make test` has a test for each but the last two. The firmware tests that go with the first two are in
+[IvanTheGeek/rtlpg-tests](https://github.com/IvanTheGeek/rtlpg-tests), on its branch of the same name.
 
 Our changes are under the same MIT license as the rest ([LICENSE](LICENSE)). `third_party/mame/`, which we don't change,
 stays under its own, BSD-3-Clause.
