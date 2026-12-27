@@ -142,9 +142,9 @@ come back if a half-applied update ever shows.
 Built (phase 4, Fabric I):
 | Table | Job | From |
 |---|---|---|
-| 0 classify | accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
+| 0 classify | a port that isn't forwarding takes in BPDUs only; a reserved multicast address the chip is to drop goes nowhere; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `MSTP_STATES`, `RMA*_CONF`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
 | 1 learn | (VID, src MAC) known on this in_port → on; else also a copy to the controller | L2 table |
-| 2 L2 | known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | L2 table, untag mask |
+| 2 L2 | traps → the CPU alone, as the frame came in: IGMP, and BPDUs, LACP and LLDP (`src/sys/rma.h`); known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, `RMA*_CONF`, L2 table, untag mask |
 | 3 flood | the VLAN's members the isolation mask allows: tagged ones and the CPU first, then `pop_vlan` and the untagged ones | VLAN table |
 
 **Learning lives in the chip model, not in OVS's `learn()`.** A frame from an
@@ -157,8 +157,7 @@ conversion from flow dumps. The cost is the first frame of every new source
 going through the controller. The CPU's own frames get the same lookup in
 the NIC model, against the same tables.
 
-Still to do (phase 5): STP port states and traps (`MSTP_STATES`, `RMA_*`),
-LAG (`select` groups from `TRK_*`), mirroring, storm control and rate
+Still to do (phase 5): LAG (`select` groups from `TRK_*`), mirroring, storm control and rate
 limits as meters, multicast entries and IGMP, per-port learning off, the
 egress tag mode (`VLAN_PORT_EGR_TAG`), counters from OVS stats. Unknowns: the
 ageing time register (300 s, `--ageing S` for tests), and whether a full L2

@@ -1,5 +1,6 @@
 // fabric.cpp - see fabric.h.
 #include "fabric/fabric.h"
+#include "sys/rma.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -8,7 +9,8 @@
 // The registers compile_flows() reads: ingress frame types, VLAN control,
 // ingress filter, PVIDs (0x4e1c-0x4e2c), isolation (0x50c0-0x50e4), the
 // per-port IGMP config (0x52a0-0x52c4, ports 0-9) that `igmp on/off` toggles,
-// and L2_CTRL (0x5350), whose LUT_IPMC_HASH bit turns the group entries on.
+// L2_CTRL (0x5350), whose LUT_IPMC_HASH bit turns the group entries on, and
+// the reserved multicast addresses' actions with the port a trap goes to.
 static const u16 s_inputs[] = {
 	0x4e10, 0x4e14, 0x4e18, 0x4e1c, 0x4e20, 0x4e24, 0x4e28, 0x4e2c,
 	0x50c0, 0x50c4, 0x50c8, 0x50cc, 0x50d0, 0x50d4, 0x50d8, 0x50dc, 0x50e0, 0x50e4,
@@ -16,6 +18,7 @@ static const u16 s_inputs[] = {
 	0x4f78,
 	0x5310, 0x106c,		// MSTP_STATES, RLDP on/off
 	0x5350,			// L2_CTRL
+	0x4ecc, 0x4ed4, 0x4ee8, 0x6724,	// sys/rma.h
 };
 
 fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
@@ -29,8 +32,10 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 		}
 		if (table != TABLE_LEARN) {
 			// Table 0 tags every frame, so an untagged one is a trap that
-			// popped the tag to keep the ingress format (compiler.cpp).
-			bool const as_is = n < 14 || f[12] != 0x81 || f[13] != 0x00;
+			// popped the tag to keep the ingress format (compiler.cpp). A
+			// reserved address's trap takes a tagged one as it came, too.
+			bool const as_is = n < 14 || f[12] != 0x81 || f[13] != 0x00 ||
+					   (table != TABLE_FLOOD && rma_fate(m_sys.core(), port, f, n) == rma::TRAP);
 			m_sys.nic().receive(port, f, n, as_is);
 			return;
 		}

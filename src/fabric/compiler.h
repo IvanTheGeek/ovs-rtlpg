@@ -8,18 +8,22 @@
 //     VLAN filter (VLAN_PORT_IGR_FLTR 0x4e18 bit per port, with VLAN_CTRL
 //     0x4e14 bit 2): a tagged frame only for VLANs the port is a member of.
 //     The port's isolation mask (PORT_ISOLATION 0x50c0 + 4 * port: where its
-//     frames may go) goes into metadata.
+//     frames may go) goes into metadata. Before all that: a port that isn't
+//     forwarding (MSTP_STATES 0x5310) takes in BPDUs only, and a reserved
+//     multicast address (sys/rma.h) the chip is to drop goes nowhere.
 //   1 learn: a frame whose (VID, source MAC) the L2 table has on its ingress
 //     port goes on; any other is also copied to the controller, which learns
 //     it into the L2 table. A dynamic entry's flow has the ageing time as
 //     idle timeout, and its removal ages the entry out.
 //   2 L2: a known unicast destination goes to its port if the isolation mask
-//     allows it, else nowhere; the CPU's entries go to the controller.
+//     allows it, else nowhere; the CPU's entries go to the controller. Above
+//     them the traps, to the controller alone: IGMP, and the reserved
+//     addresses, which table 0 traps where the port would turn them away.
 //   3 flood: everything else goes to the VLAN's members the isolation mask
 //     allows, tagged first, then with the tag popped to the untagged ones
 //     (the VLAN entry's untag mask). The CPU's copy goes to the controller.
 // The frame keeps an 802.1Q tag from table 0 on; the CPU gets it tagged, as
-// the chip's CPU tag carries the VLAN.
+// the chip's CPU tag carries the VLAN, but a trapped one as it came in.
 // OpenFlow port numbers are physical port + 1; the CPU is port 9, the
 // controller.
 #ifndef RTLSIM_COMPILER_H
