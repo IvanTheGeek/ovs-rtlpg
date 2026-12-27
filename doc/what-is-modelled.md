@@ -43,6 +43,7 @@ logged ("unmodelled").
 | Part | How sure | Not modelled, or open |
 |---|---|---|
 | Links: a port is up at the speed it is given (`--link`, or its OVS port), and down at both ends while the firmware has it switched off | from the firmware; its cable test relies on the second | Negotiation, so a port's speed and duplex settings and what its other end offers; errors, anything analog |
+| What a copper port's PHY says of its link: up, its speed, full duplex | Linux's driver and the firmware read it alike; an RTL8221B's readings fit | Negotiation, master, pause and crossover read 0 there; no link is half duplex |
 | SFP cages: the pins, a module's EEPROM and readings | from the firmware | Writes to a module |
 | The RTL8238B, a PoE controller: takes its firmware image | what the firmware expects of it (`src/sys/rtl8238b.h`) | Everything about power |
 
@@ -51,8 +52,8 @@ logged ("unmodelled").
 The firmware takes them, shows them and writes the chip's registers, and
 frames go on as if they weren't there:
 
-- **A port's speed and duplex:** the link stays as it was. The firmware shows
-  every copper port as half duplex, since it reads that from the PHY.
+- **A port's speed and duplex:** the link stays as it was, at its cable's
+  speed and full duplex, and the firmware shows it so.
 - **Mirroring, storm control, rate limits, the longest frame, EEE.**
 
 And the port counters read 0.
