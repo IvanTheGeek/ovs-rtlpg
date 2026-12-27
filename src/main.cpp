@@ -155,7 +155,10 @@ static bool parse_link(const char *s, unsigned *port, int *speed)
 	const char *eq = strchr(s, '=');
 	if (!eq)
 		return false;
-	*port = atoi(s);
+	char *end;
+	*port = strtoul(s, &end, 10);
+	if (end == s || end != eq)
+		return false;
 	for (auto &[n, v] : speeds)
 		if (!strcasecmp(eq + 1, n)) {
 			*speed = v;
@@ -209,6 +212,7 @@ int main(int argc, char **argv)
 	bool early_reset_hang = false;
 	unsigned switch_init_reg = 0, switch_init_mask = 0;
 	long nic_rx_ring = -1;
+	long ageing = fcfg.ageing_s;
 	const char *cov_file = nullptr;
 	coverage cov_bits;
 	std::vector<std::pair<unsigned, std::string>> sfps;
@@ -260,8 +264,12 @@ int main(int argc, char **argv)
 			pse_dump = argv[++i];
 		else if (!strcmp(argv[i], "--trace-pse"))
 			trace_pse = true;
-		else if (!strcmp(argv[i], "--ageing") && i + 1 < argc)
-			fcfg.ageing_s = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--ageing") && i + 1 < argc) {
+			char *end;
+			ageing = strtol(argv[++i], &end, 10);
+			if (end == argv[i] || *end)
+				ageing = -1;
+		}
 		else if (!strcmp(argv[i], "--print-flows"))
 			print_flows = true;
 		else if (!strcmp(argv[i], "--trace-of"))
@@ -328,10 +336,15 @@ int main(int argc, char **argv)
 				"[--powercut-after N] [--flash-ops FILE] [--rtl8238b-e8 N] [--rtl8238b-alt-arm] "
 				"[--rtl8238b-dump FILE] [--trace-pse] [--flash-timing] [--trace-reset] [--flash-secreg FILE] "
 				"[--control SOCKET [--map FILE] [--no-flash-timing] [--no-early-reset-hang]] [--check-flash-busy] [--cov FILE] "
-				"[--early-reset-hang] [--nic-rx-ring BYTES]\n");
+				"[--early-reset-hang --switch-init REG:MASK] [--nic-rx-ring BYTES]\n");
 			return 1;
 		}
 	}
+	if (ageing < 0 || ageing > 0xffff) {	// OpenFlow's idle timeout is 16 bits
+		fprintf(stderr, "rtlsim: --ageing is 0-65535 seconds\n");
+		return 1;
+	}
+	fcfg.ageing_s = u16(ageing);
 	if (!image && !flash_file) {
 		fprintf(stderr, "rtlsim: --image or --flash is required\n");
 		return 1;
@@ -351,12 +364,19 @@ int main(int argc, char **argv)
 		if (!flash_size_given)
 			flash_size = brd.flash_size;
 	}
-	if (flash_size & (flash_size - 1)) {
+	if (!flash_size || flash_size & (flash_size - 1)) {
 		fprintf(stderr, "rtlsim: --flash-size must be a power of two\n");
 		return 1;
 	}
 
+	if (early_reset_hang && !switch_init_mask) {
+		fprintf(stderr, "rtlsim: --early-reset-hang needs --switch-init REG:MASK (RTLPlayground's: 632c:1f0000)\n");
+		return 1;
+	}
 	std::vector<u8> img = image ? load(image) : std::vector<u8>();
+	if (img.size() > flash_size)
+		fprintf(stderr, "rtlsim: %s is %zu bytes, the flash %u: the rest is left out (--flash-size, --board)\n",
+			image, img.size(), flash_size);
 	std::unique_ptr<flash_controller> flash;
 	try {
 		flash = flash_file ? std::make_unique<flash_controller>(flash_file, img, flash_size, brd.jedec_mfr, brd.jedec_type)
