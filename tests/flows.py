@@ -5,7 +5,7 @@ as a firmware does; compiled() is what rtlsim compiles them to (--print-flows),
 and follow() takes a frame through that. SWITCH is a plain switch: VLAN 1 on
 every port of BOARD, untagged, each may send to every other and the CPU.
 """
-import os, re, subprocess
+import ipaddress, os, re, subprocess
 
 BOARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../boards/swgt024_v2_0_unmanaged.json")
 PORTS, CPU = range(3, 9), 9			# physical
@@ -38,9 +38,9 @@ def compiled(rtlsim, image, regs):
             for t, p, m, a in re.findall(r"^table=(\d+),priority=(\d+)(.*) actions=(.*)$", out, re.M)]
 
 
-def follow(flows, port, dst, vid=None, src="02:00:00:00:00:01"):
-    """Who gets a frame that came in on a port, not an IP one: [(who, VID)], the VID None without a tag.
-    who: a port, ports of which it is one, "cpu", or "learn", the chip's own copy, by which it learns the source."""
+def follow(flows, port, dst, vid=None, src="02:00:00:00:00:01", ip=None):
+    """Who gets a frame that came in on a port, a UDP one to an IP address, or not an IP one: [(who, VID)], the VID None
+    without a tag. who: a port, ports of which it is one, "cpu", or "learn", the chip's own copy, by which it learns the source."""
     meta, table, got = 0, 0, []
 
     def matches(field, want):
@@ -49,7 +49,10 @@ def follow(flows, port, dst, vid=None, src="02:00:00:00:00:01"):
             return (0 if vid is None else 0x1000 | vid) & int(mask or "0x1fff", 0) == int(value, 0)
         if field == "metadata":
             return meta & int(mask, 0) == int(value, 0)
-        return {"in_port": str(port + 1), "dl_dst": dst, "dl_src": src}.get(field) == want
+        if field == "nw_dst":
+            return ip is not None and ipaddress.ip_address(ip) in ipaddress.ip_network(want)
+        return {"in_port": str(port + 1), "dl_dst": dst, "dl_src": src,
+                **({"dl_type": "0x0800", "nw_proto": "17"} if ip else {})}.get(field) == want
     while table is not None:
         hit = max((f for f in flows if f[0] == table and all(matches(*m) for m in f[2])), key=lambda f: f[1], default=(0, 0, [], []))
         for a in hit[3]:

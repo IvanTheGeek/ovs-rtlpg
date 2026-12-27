@@ -266,6 +266,8 @@ beside this checkout. They use this repository's simulator and libraries
   the port on the OpenFlow switch; and reads what the PHY says of the link.
 - **`tests/chip`** asks the chip as a firmware would, without one: the VLAN and
   address tables, the flash's commands, and where the CPU's frames go.
+- **`tests/multicast`** follows a stream to an IP multicast group in the table,
+  one that isn't, and one with an entry for a single sender.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 - **`tests/boards`** has `tools/mkboard.py` draft one board from each form
