@@ -12,7 +12,7 @@ follows frames through the flows that rtlsim makes of them (tests/flows.py):
   address is known on both;
 - a group's port that STP blocks isn't among those to pick from, and a group
   whose ports are tagged gets its one frame with the tag;
-- so for a snooped multicast group.
+- so for a snooped multicast group, kept by its IP or by its MAC address.
 
 The frames that rtlsim switches by itself take the lowest port with a link: the
 CPU's own, but not those for ports that the CPU names, and another switch's
@@ -28,9 +28,11 @@ P, A, B = 4, 6, 7		# physical: a port on its own, the group's
 GROUP_1, GROUP_2, STATES, VLAN = 0x4f38, 0x4f3c, 0x5310, 0x5cb8
 TRUNK = {GROUP_1: 1 << A | 1 << B}
 ALL, MAC = "ff:ff:ff:ff:ff:ff", "02:00:00:00:00:aa"
-# the L2 table's entry for MAC in VLAN 1 on port A; for 239.1.2.3, members A and B, with groups looked up by IP
+# the L2 table's entry for MAC in VLAN 1 on port A; for 239.1.2.3, members A and B, with groups looked up by IP; and for
+# that group's MAC, looked up as such
 KNOWN = [(0x5cb8, 0x000000aa), (0x5cbc, (A & 3) << 30 | 1 << 29 | 1 << 16 | 0x0200), (0x5cc0, 7 << 2 | A >> 2), (0x5cac, 4 << 8 | 3)]
 SNOOPED = [(0x5cb8, 0), (0x5cbc, (TRUNK[GROUP_1] & 3) << 30 | 0x1f010203), (0x5cc0, TRUNK[GROUP_1] >> 2), (0x5cac, 4 << 8 | 3), (0x5350, 8)]
+SNOOPED_MAC = [(0x5cb8, 0x5e010203), (0x5cbc, (TRUNK[GROUP_1] & 3) << 30 | 1 << 29 | 1 << 16 | 0x0100), *SNOOPED[2:4]]
 failures = 0
 
 
@@ -80,6 +82,8 @@ def main():
         got = [x[3] for x in switch(TRUNK, SNOOPED) if ["nw_dst", "239.1.2.3"] in x[2] and x[3] != ["drop"]]
         check(got and all(x == ["pop_vlan", f"bundle(symmetric_l4,0,hrw,ofport,members:{A + 1},{B + 1})"] for x in got),
               f"a snooped group on both ports: out of one {got[:1]}")
+        got = goes(switch(TRUNK, SNOOPED_MAC), P, "01:00:5e:01:02:03")
+        check(got == {((A, B), None)}, f"the same, kept by the group's MAC {got}")
 
         # what rtlsim switches by itself
         write_image(image, {}, LOOP)
