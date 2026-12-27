@@ -106,9 +106,9 @@ class Ovs:
                     self.set(no - 1, bool(config & 1))
 
 
-    def set(self, p, down):
+    def set(self, p, down, gone=False):
         self.down[p] = down
-        self.send(12, struct.pack("!B7x", 2) + self.desc(p))		# PORT_STATUS, modified
+        self.send(12, struct.pack("!B7x", 1 if gone else 2) + self.desc(p))	# PORT_STATUS, deleted or modified
 
 
 def main():
@@ -207,19 +207,20 @@ def main():
 
         # off before the switch connects, until a character comes: mov SCON,#50h; jnb RI,.; sjmp to itself, the end
         write_image(code(power(OFF, P)) + bytes.fromhex("759850 3098fd 80fe"))
-        with subprocess.Popen([a.rtlsim, "--image", image, "--board", BOARD, "--cycles", "0", "--quiet", "--ofp", sock],
-                              stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as p:
-            ovs, steps = Ovs(sock, p, ()), []
-            try:
-                for act in (lambda: None, lambda: ovs.set(P, False), lambda: p.stdin.write(b"x") and p.stdin.flush()):
-                    act()
-                    ovs.run(0.4)
-                    steps.append([x for _, x in ovs.asked])
-                    ovs.asked.clear()
-            finally:
-                p.kill()
-        check(steps == [[True], [True], [False]],
-              f"--ofp, port {P} off from the start: taken down, down again when somebody brings it up, and up when rtlsim ends {steps}")
+        for gone, want, what in ((False, [[True], [True], [False]], "down again when somebody brings it up, and up when rtlsim ends"),
+                                 (True, [[True], [], []], "and then removed: left alone")):
+            with subprocess.Popen([a.rtlsim, "--image", image, "--board", BOARD, "--cycles", "0", "--quiet", "--ofp", sock],
+                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as p:
+                ovs, steps = Ovs(sock, p, ()), []
+                try:
+                    for act in (lambda: None, lambda: ovs.set(P, gone, gone), lambda: p.stdin.write(b"x") and p.stdin.flush()):
+                        act()
+                        ovs.run(0.4)
+                        steps.append([x for _, x in ovs.asked])
+                        ovs.asked.clear()
+                finally:
+                    p.kill()
+            check(steps == want, f"--ofp, port {P} off from the start: taken down, {what} {steps}")
     print("test_port_off: " + ("ALL PASS" if not failures else f"{failures} FAILED"))
     return 1 if failures else 0
 
