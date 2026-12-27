@@ -18,6 +18,7 @@ none does, the fault is likely in this branch.
 | After a power cut, the flash's read command is as at the first power-on | SFR `0xb1` reads `0x0b`, not 0 | `powercut-read-command` | |
 | BPDUs, LACP and LLDP frames go where the firmware has the chip send them: to the CPU alone, or nowhere | the other ports no longer get a neighbour's frames, LACP's not even while LACP is off; the firmware gets them without a VLAN tag, and also from a port for tagged frames only or one that STP blocks | `trap-reserved-frames` | |
 | A trunk group (LAG), static or by LACP, is one link | two cables between two switches are no loop anymore; a Linux bond gets a broadcast once; either cable can be pulled; a CPU's frame for a port without a link is counted as dropped | `trunk-groups`, on top of `trap-reserved-frames` | |
+| A port that the firmware switches off has no link, at either end | `port N off` takes the port down on Open vSwitch, so that a host or switch on it sees its cable go; as the firmware starts, every copper port is down for a moment; with `--nic` the wire is dead meanwhile | `port-off` | |
 
 **Using it**
 
