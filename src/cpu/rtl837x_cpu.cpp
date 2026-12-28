@@ -64,8 +64,9 @@ offs_t rtl837x_cpu::external_ram_iaddr(offs_t offset, offs_t mem_mask)
 
 bool rtl837x_cpu::uart_rx(u8 c)
 {
-	if (BIT(m_scon, SCON_RI))
+	if (BIT(m_scon, SCON_RI) || cycles_total < m_rx_last + char_cycles())
 		return false;
+	m_rx_last = cycles_total;
 	m_sbuf = c;
 	set_ri(1);
 	return true;

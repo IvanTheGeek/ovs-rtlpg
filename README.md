@@ -255,6 +255,8 @@ beside this checkout. They use this repository's simulator and libraries
   while frames pass on the wire or by Open vSwitch's count.
 - **`tests/ofp`** stands in for OVS on the OpenFlow connection: which hosts
   stay learned when OVS connects anew.
+- **`tests/uart`** measures how fast typed characters come in: as fast as the
+  serial line has them.
 - **`tests/fw`** drives a firmware image through control mode
   (`test_control.py`) and the early-reset hang model (`test_early_reset.py`).
 - **`tests/options`** gives rtlsim options that can't be right.
