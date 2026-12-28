@@ -67,6 +67,7 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	python3 tests/rma/test_rma.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/trunk/test_trunk.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/multicast/test_multicast.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/limits/test_limits.py --rtlsim $(BUILD)/rtlsim
 ifneq ($(FW_IMAGE),)
 	python3 tests/fw/test_control.py $(FW_IMAGE) $(FWB) --rtlsim $(BUILD)/rtlsim
 ifneq ($(FW_BOOT_IMAGE),)

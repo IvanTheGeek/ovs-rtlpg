@@ -15,8 +15,10 @@ enum : u8 {
 	OFPT_FEATURES_REQUEST = 5, OFPT_FEATURES_REPLY = 6, OFPT_SET_CONFIG = 9,
 	OFPT_PACKET_IN = 10, OFPT_FLOW_REMOVED = 11, OFPT_PORT_STATUS = 12, OFPT_PACKET_OUT = 13, OFPT_FLOW_MOD = 14,
 	OFPT_MULTIPART_REQUEST = 18, OFPT_MULTIPART_REPLY = 19, OFPT_BARRIER_REQUEST = 20, OFPT_BARRIER_REPLY = 21,
+	OFPT_METER_MOD = 29,
 };
 enum : u32 { OFPP_CONTROLLER = 0xfffffffd, OFPP_ANY = 0xffffffff, OFP_NO_BUFFER = 0xffffffff };
+enum : u16 { OFPP_IN_PORT = 0xfff8 };		// as Open vSwitch's own actions have it
 enum : u16 { OFPMP_PORT_DESC = 13, OFPCML_NO_BUFFER = 0xffff };
 static constexpr u8 OFP_VERSION = 4;
 static constexpr size_t OFP_PORT_LEN = 64;
@@ -31,11 +33,15 @@ static u32 get32(const u8 *p) { return (u32(get16(p)) << 16) | get16(p + 2); }
 
 // OXM headers (OpenFlow basic class): field << 9 | hasmask << 8 | length
 enum : u32 {
-	OXM_IN_PORT = 0x80000004, OXM_METADATA_W = 0x80000510, OXM_ETH_DST = 0x80000606, OXM_ETH_SRC = 0x80000806,
+	OXM_IN_PORT = 0x80000004, OXM_METADATA = 0x80000408, OXM_METADATA_W = 0x80000510,
+	OXM_ETH_DST = 0x80000606, OXM_ETH_DST_W = 0x8000070c, OXM_ETH_SRC = 0x80000806,
 	OXM_ETH_TYPE = 0x80000a02, OXM_VLAN_VID = 0x80000c02, OXM_VLAN_VID_W = 0x80000d04,
 	OXM_IP_PROTO = 0x80001401, OXM_IPV4_SRC = 0x80001604, OXM_IPV4_DST = 0x80001804, OXM_IPV4_DST_W = 0x80001908,
+	OXM_UDP_DST = 0x80002002, OXM_ARP_OP = 0x80002a02,
 };
 enum : u8 { OFPFC_ADD = 0, OFPFC_DELETE = 3, OFPFC_DELETE_STRICT = 4 };
+enum : u16 { OFPMC_ADD = 0, OFPMC_MODIFY = 1, OFPMC_DELETE = 2 };
+enum : u32 { OFPM_ALL = 0xffffffff };
 
 // A flow's match, padded to 8 bytes.
 static void put_match(std::vector<u8> &m, const flow &f)
@@ -51,8 +57,11 @@ static void put_match(std::vector<u8> &m, const flow &f)
 		put64(o, f.meta_mask);
 	}
 	if (f.has_dst) {
-		put32(o, OXM_ETH_DST);
+		bool const exact = f.dst_mask == flow::EXACT;
+		put32(o, exact ? OXM_ETH_DST : OXM_ETH_DST_W);
 		o.insert(o.end(), f.dst.begin(), f.dst.end());
+		if (!exact)
+			o.insert(o.end(), f.dst_mask.begin(), f.dst_mask.end());
 	}
 	if (f.has_src) {
 		put32(o, OXM_ETH_SRC);
@@ -82,10 +91,36 @@ static void put_match(std::vector<u8> &m, const flow &f)
 		if (f.ipv4_dst_mask != 0xffffffff)
 			put32(o, f.ipv4_dst_mask);
 	}
+	if (f.udp_dst >= 0) {
+		put32(o, OXM_UDP_DST);
+		put16(o, f.udp_dst);
+	}
+	if (f.arp_op >= 0) {
+		put32(o, OXM_ARP_OP);
+		put16(o, f.arp_op);
+	}
 	put16(m, 1);			// OXM
 	put16(m, 4 + o.size());
 	m.insert(m.end(), o.begin(), o.end());
 	pad(m, (8 - (4 + o.size()) % 8) % 8);
+}
+
+// The head of an action of Open vSwitch's own
+static void put_nx(std::vector<u8> &m, u16 len, u16 subtype)
+{
+	put16(m, 0xffff);
+	put16(m, len);
+	put32(m, 0x2320);			// its vendor ID (Nicira)
+	put16(m, subtype);
+}
+
+// resubmit(PORT,TABLE)
+static void put_resubmit(std::vector<u8> &m, u16 port, u8 table)
+{
+	put_nx(m, 16, 14);			// NXAST_RESUBMIT_TABLE
+	put16(m, port);
+	put8(m, table);
+	pad(m, 3);
 }
 
 static void put_actions(std::vector<u8> &m, const std::vector<of_action> &acts)
@@ -93,6 +128,21 @@ static void put_actions(std::vector<u8> &m, const std::vector<of_action> &acts)
 	for (auto &a : acts) {
 		switch (a.type) {
 		case of_action::OUTPUT:
+			if (a.table) {
+				// clone(resubmit(PORT,TABLE),output(port=PORT,max_len=65535)). A meter that drops a
+				// frame ends the whole list that it is in, but in a clone only the clone's. For Open
+				// vSwitch to make a real one, an action has to be in it that can't be undone. One
+				// in the table that it resubmits to doesn't count; cutting the frame off does,
+				// here at more than it can have.
+				put_nx(m, 48, 42);	// NXAST_CLONE
+				pad(m, 6);
+				put_resubmit(m, a.arg, a.table);
+				put_nx(m, 16, 39);	// NXAST_OUTPUT_TRUNC
+				put16(m, a.arg);
+				put32(m, 65535);
+				break;
+			}
+			[[fallthrough]];
 		case of_action::CONTROLLER:
 			put16(m, 0);
 			put16(m, 16);
@@ -118,24 +168,28 @@ static void put_actions(std::vector<u8> &m, const std::vector<of_action> &acts)
 			put16(m, flow::VID_PRESENT | a.arg);
 			pad(m, 6);
 			break;
-		case of_action::ONE_OF: {	// Open vSwitch's bundle(symmetric_l4,0,hrw,ofport,members:...)
+		case of_action::ONE_OF: {	// bundle(symmetric_l4,0,hrw,ofport,members:...), or bundle_load
 			unsigned const n = __builtin_popcount(a.arg), list = (2 * n + 7) / 8 * 8;
-			put16(m, 0xffff);
-			put16(m, 32 + list);
-			put32(m, 0x2320);	// its vendor ID (Nicira)
-			put16(m, 12);		// NXAST_BUNDLE
+			put_nx(m, 32 + list, a.table ? 13 : 12);	// NXAST_BUNDLE_LOAD, NXAST_BUNDLE
 			put16(m, 1);		// NX_BD_ALG_HRW: the highest weight among the live members
 			put16(m, 1);		// NX_HASH_FIELDS_SYMMETRIC_L4
 			put16(m, 0);		// the hash's basis
 			put32(m, 0x0002);	// the members are ports (NXM_OF_IN_PORT)
 			put16(m, n);
-			pad(m, 10);		// output there, no register to load
+			put16(m, a.table ? 16 << 6 | 15 : 0);	// output there, or load it into bits 31:16
+			put32(m, a.table ? OXM_METADATA : 0);
+			pad(m, 4);
 			for (unsigned p = 0; p < 32; p++)
 				if (a.arg >> p & 1)
 					put16(m, p);
 			pad(m, list - 2 * n);
+			if (a.table)
+				put_resubmit(m, OFPP_IN_PORT, a.table);
 			break;
 		}
+		case of_action::RESUBMIT:
+			put_resubmit(m, OFPP_IN_PORT, a.arg);
+			break;
 		}
 	}
 }
@@ -215,7 +269,9 @@ void of_controller::start()
 	flow all;
 	all.table = 0xff;			// delete everything, in every table
 	flow_mod(OFPFC_DELETE, all);
+	meter_mod(OFPMC_DELETE, {OFPM_ALL});
 	m_installed.clear();
+	m_meters.clear();
 	sync();
 
 	std::vector<u8> mp;
@@ -243,6 +299,11 @@ void of_controller::flow_mod(u8 command, const flow &f)
 	pad(m, 2);
 	put_match(m, f);
 	if (command == OFPFC_ADD) {
+		if (f.meter.id) {
+			put16(m, 6);		// meter
+			put16(m, 8);
+			put32(m, f.meter.id);
+		}
 		if (!f.actions.empty()) {
 			std::vector<u8> a;
 			put_actions(a, f.actions);
@@ -268,13 +329,31 @@ void of_controller::flow_mod(u8 command, const flow &f)
 	send(OFPT_FLOW_MOD, m);
 }
 
+void of_controller::meter_mod(u16 command, const of_meter &mt)
+{
+	std::vector<u8> m;
+	put16(m, command);
+	put16(m, (mt.frames ? 2 : 1) | 4);	// OFPMF_PKTPS or OFPMF_KBPS, and OFPMF_BURST
+	put32(m, mt.id);
+	if (command != OFPMC_DELETE) {
+		put16(m, 1);			// a band: drop
+		put16(m, 16);
+		put32(m, mt.rate);
+		put32(m, mt.burst);
+		pad(m, 4);
+	}
+	send(OFPT_METER_MOD, m);
+}
+
 void of_controller::set_flows(const std::vector<flow> &flows)
 {
 	m_flows = flows;
 	sync();
 }
 
-// Install what differs: deletes first, so a changed match can't linger.
+// Install what differs: deletes first, so a changed match can't linger. The
+// meters before the flows that name them, and one that no flow names anymore
+// goes last, as the switch deletes the flows that name it.
 void of_controller::sync()
 {
 	if (m_conn < 0)
@@ -286,8 +365,17 @@ void of_controller::sync()
 		want.push_back(miss);
 	}
 	std::map<std::string, const flow *> keyed;
-	for (auto &f : want)
+	std::map<u32, of_meter> meters;
+	for (auto &f : want) {
 		keyed[f.match_text()] = &f;
+		if (f.meter.id)
+			meters[f.meter.id] = f.meter;
+	}
+	for (auto &[id, m] : meters) {
+		auto it = m_meters.find(id);
+		if (it == m_meters.end() || it->second.text() != m.text())
+			meter_mod(it == m_meters.end() ? OFPMC_ADD : OFPMC_MODIFY, m);
+	}
 	for (auto it = m_installed.begin(); it != m_installed.end();) {
 		if (keyed.count(it->first)) {
 			++it;
@@ -304,6 +392,10 @@ void of_controller::sync()
 		g.cookie = ++m_cookie;
 		flow_mod(OFPFC_ADD, g);
 	}
+	for (auto &[id, m] : m_meters)
+		if (!meters.count(id))
+			meter_mod(OFPMC_DELETE, m);
+	m_meters = std::move(meters);
 	send(OFPT_BARRIER_REQUEST, {});
 }
 

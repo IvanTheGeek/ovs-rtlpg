@@ -4,8 +4,8 @@ Status: phases 1-3 built, and phase 4 (Fabric I) in large part. The switch
 runs as an OVS bridge whose flows are compiled from the chip's state: VLANs,
 PVIDs, frame types, ingress filter, isolation, L2 learning and ageing. The
 CPU port's NIC and the firmware's TCP/IP, the web UI, SFP modules and
-firmware updates all work. Next: phase 5 (STP, LAG, mirroring, meters,
-IGMP). See README.md.
+firmware updates all work. Next: phase 5 (STP, LAG, mirroring, IGMP). See
+README.md.
 
 ## Goal
 
@@ -165,11 +165,21 @@ group is left out of where the port's frames may go, and table 1 knows an
 address on all of its ports. The frames that rtlsim switches itself, the CPU's
 and other switches' loop probes, take the lowest member with a link.
 
-Still to do (phase 5): mirroring, storm control and rate limits as meters,
-multicast entries and IGMP, per-port learning off, the egress tag mode
-(`VLAN_PORT_EGR_TAG`), counters from OVS stats. Unknowns: the ageing time
-register (300 s, `--ageing S` for tests), and whether a full L2 table floods
-(it does here).
+**A limit is an OVS meter** (`src/fabric/limits.h`, which also says what is
+known of the chip's and where OVS's differ): a port's rate in and out
+(`IGBW_PORT_CTRL`, `EGBW_PORT_CTRL`), and each kind of storm control
+(`STORM_CTRL` and the chip's 64 meters). The meters' flows are in tables of
+their own, where the others look by a `resubmit`, and only if a port has such a
+limit. A meter that drops a frame ends the whole action list. That is right for
+what a port takes in and for a storm. What one port sends out says nothing about
+the others, so there each output has a `clone` to itself, with the meter in it;
+and of a trunk group, `bundle_load` picks the port first. The CPU's own frames
+pass no meter.
+
+Still to do (phase 5): mirroring, multicast entries and IGMP, per-port learning
+off, the egress tag mode (`VLAN_PORT_EGR_TAG`), counters from OVS stats.
+Unknowns: the ageing time register (300 s, `--ageing S` for tests), and whether
+a full L2 table floods (it does here).
 
 Note: `isolate P PORTS` writes exactly that mask, without the CPU port, so
 port P can't reach the switch's own address afterwards. That's the

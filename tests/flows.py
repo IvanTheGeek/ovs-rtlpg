@@ -2,8 +2,9 @@
 
 For tests without a firmware. write_image() makes an image that writes registers
 as a firmware does; compiled() is what rtlsim compiles them to (--print-flows),
-and follow() takes a frame through that. SWITCH is a plain switch: VLAN 1 on
-every port of BOARD, untagged, each may send to every other and the CPU.
+follow() takes a frame through that, and limits() says which meters it passes.
+SWITCH is a plain switch: VLAN 1 on every port of BOARD, untagged, each may send
+to every other and the CPU.
 """
 import ipaddress, os, re, subprocess
 
@@ -28,41 +29,76 @@ def write_image(path, regs, end):
                                        for s, v in sfrs(*r)) + end)
 
 
-def compiled(rtlsim, image, regs):
-    """The flows for these registers: [(table, priority, match fields, actions)]"""
+def compiled(rtlsim, image, regs, meters=None):
+    """The flows for these registers: [(table, priority, match fields, actions)]. Puts the meters into a dict, if given one."""
     write_image(image, regs, HALT)
     out = subprocess.run([rtlsim, "--image", image, "--board", BOARD, "--print-flows", "--quiet"],
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout
+    if meters is not None:
+        meters.update(re.findall(r"^meter=(\d+) (.*)$", out, re.M))
     return [(int(t), int(p), [x.split("=") for x in m.split(",") if "=" in x and not x.startswith("idle_timeout")],
-             re.findall(r"[^,(]+(?:\([^)]*\))?", a))
+             re.findall(r"[^,(]+(?:\((?:[^()]|\([^()]*\))*\))?", a))
             for t, p, m, a in re.findall(r"^table=(\d+),priority=(\d+)(.*) actions=(.*)$", out, re.M)]
 
 
-def follow(flows, port, dst, vid=None, src="02:00:00:00:00:01", ip=None):
-    """Who gets a frame that came in on a port, a UDP one to an IP address, or not an IP one: [(who, VID)], the VID None
-    without a tag. who: a port, ports of which it is one, "cpu", or "learn", the chip's own copy, by which it learns the source."""
-    meta, table, got = 0, 0, []
+def follow(flows, port, dst, vid=None, **frame):
+    """Who gets a frame that came in on a port: [(who, VID)], the VID None without a tag. who: a port, ports of which it
+    is one, "cpu", or "learn", the chip's own copy, by which it learns the source. The frame: walk()"""
+    return [(who, tag) for who, tag, _ in walk(flows, port, dst, vid, **frame)]
 
-    def matches(field, want):
+
+def limits(flows, port, dst, vid=None, **frame):
+    """{who: the meters that the frame passes on its way there}"""
+    return {who: passed for who, _, passed in walk(flows, port, dst, vid, **frame)}
+
+
+def walk(flows, port, dst, vid=None, src="02:00:00:00:00:01", ip=None, **fields):
+    """follow() and limits() in one: [(who, VID, meters)]. The frame is a UDP one to an IP address, or not an IP one;
+    fields: what else there is to match, as the flows have it, or instead: dl_type="0x0806", arp_op="1"."""
+    meta, table, got, passed = 0, 0, [], []
+    fields = {"dl_src": src, **({"dl_type": "0x0800", "nw_proto": "17"} if ip else {}), **fields}
+
+    def mac(text):
+        return int(text.replace(":", ""), 16)
+
+    def matches(field, want, in_port):
         value, _, mask = want.partition("/")
+        if field == "in_port":
+            return in_port == int(want)
+        if field == "dl_dst":
+            return mac(dst) & mac(mask or "ff:ff:ff:ff:ff:ff") == mac(value)
         if field == "vlan_vid":
             return (0 if vid is None else 0x1000 | vid) & int(mask or "0x1fff", 0) == int(value, 0)
         if field == "metadata":
             return meta & int(mask, 0) == int(value, 0)
         if field == "nw_dst":
             return ip is not None and ipaddress.ip_address(ip) in ipaddress.ip_network(want)
-        return {"in_port": str(port + 1), "dl_dst": dst, "dl_src": src,
-                **({"dl_type": "0x0800", "nw_proto": "17"} if ip else {})}.get(field) == want
+        return fields.get(field) == want
+
+    def look(table, in_port=port + 1):
+        """What a table has for the frame"""
+        return max((f for f in flows if f[0] == table and all(matches(*m, in_port) for m in f[2])),
+                   key=lambda f: f[1], default=(0, 0, [], []))[3]
+
+    def meters(table, in_port=port + 1):
+        """resubmit() to a table of limits"""
+        return [int(a[6:]) for a in look(int(table), in_port) if a.startswith("meter:")]
     while table is not None:
-        hit = max((f for f in flows if f[0] == table and all(matches(*m) for m in f[2])), key=lambda f: f[1], default=(0, 0, [], []))
-        for a in hit[3]:
+        hit = look(table)
+        for a in hit:
             kind, _, arg = a.partition(":")
             if kind == "CONTROLLER":
-                got.append(("learn" if table == 1 else "cpu", vid))
+                got.append(("learn" if table == 1 else "cpu", vid, passed))
             elif kind == "output" and int(arg) != port + 1:
-                got.append((int(arg) - 1, vid))
-            elif kind.startswith("bundle("):
-                got.append((tuple(int(p) - 1 for p in arg.rstrip(")").split(",")), vid))
+                got.append((int(arg) - 1, vid, passed))
+            elif limited := re.fullmatch(r"clone\(resubmit\((\d+),(\d+)\),output\(port=\1,max_len=65535\)\)", a):
+                to = int(limited[1])
+                if to != port + 1:
+                    got.append((to - 1, vid, passed + meters(limited[2], to)))
+            elif kind.startswith("bundle"):
+                got.append((tuple(int(p) - 1 for p in arg.rstrip(")").split(",")), vid, passed))
+            elif a.startswith("resubmit(,"):
+                passed = passed + meters(a[10:-1])
             elif kind in ("push_vlan", "pop_vlan"):
                 vid = 0 if kind == "push_vlan" else None
             elif kind == "set_field":
@@ -70,5 +106,5 @@ def follow(flows, port, dst, vid=None, src="02:00:00:00:00:01", ip=None):
             elif kind == "write_metadata":
                 value, mask = (int(x, 0) for x in arg.split("/"))
                 meta = meta & ~mask | value
-        table = next((int(a[11:]) for a in hit[3] if a.startswith("goto_table:")), None)
+        table = next((int(a[11:]) for a in hit if a.startswith("goto_table:")), None)
     return got
