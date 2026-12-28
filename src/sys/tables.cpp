@@ -9,6 +9,7 @@ enum : u16 {
 	TBL_CTRL = 0x5cac, TBL_DATA_0 = 0x5cb0,
 	DATA_IN_A = 0x5cb8, DATA_IN_B = 0x5cbc, DATA_IN_C = 0x5cc0,
 	DATA_OUT_A = 0x5ccc, DATA_OUT_B = 0x5cd0, DATA_OUT_C = 0x5cd4,
+	L2_LRN_CNT = 0x537c, L2_LRN_PORT_CNT = 0x53ac,
 	L2_FLUSH_CTRL = 0x53d4, L2_FLUSH_CNF = 0x53dc,
 	STAT_GET = 0x0f60, STAT_V_HIGH = 0x0f64, STAT_V_LOW = 0x0f68,
 };
@@ -74,6 +75,9 @@ switch_tables::switch_tables(switch_core &core) : m_core(core), m_l2(L2_MAX)
 		}
 		return v;
 	});
+	m_core.on_read(L2_LRN_CNT, [this](u32) { return learned(0x3ff); });
+	for (unsigned p = 0; p < 10; p++)
+		m_core.on_read(u16(L2_LRN_PORT_CNT + 4 * p), [this, p](u32) { return learned(u16(1u << p)); });
 	m_core.on_write(STAT_GET, [this](u32 v) {
 		if (v & 1) {
 			stat_exec(v);
@@ -117,6 +121,14 @@ int switch_tables::lookup(const u8 mac[6], u16 vid) const
 {
 	const l2_entry *e = l2_find(mac, vid);
 	return e && !aged_out(*e) && !(mac[0] & 1) ? int(port(*e)) : -1;
+}
+
+u32 switch_tables::learned(u16 mask) const
+{
+	return u32(std::count_if(m_l2.begin(), m_l2.end(), [mask](const l2_entry &e) {
+		bool const unicast = e.present && !is_l3mc(e) && !(e.b >> 8 & 1);
+		return unicast && !is_static(e) && !aged_out(e) && (mask >> port(e) & 1);
+	}));
 }
 
 // Word layouts: tables.h; C bits 4:2 the age, which lookups need nonzero.
