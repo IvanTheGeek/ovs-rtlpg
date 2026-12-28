@@ -33,6 +33,11 @@
 //   7 what a port sends out: for each output on its own;
 //   8 the output for the port that OVS picked of a trunk group, when a port of
 //     the group has a limit in table 7.
+// Port mirroring (sys/mirror.h) goes the same way. A flow in table 0 has all the
+// others work on the frame first, and then looks into
+//   9 the mirror port's copy, if one is wanted and the mirror port hasn't got the
+//     frame. Which of the two is so is noted in table 8, for the mirror port and
+//     for those whose sent frames are copied.
 // The frame keeps an 802.1Q tag from table 0 on; the CPU gets it tagged, as
 // the chip's CPU tag carries the VLAN, but a trapped one as it came in.
 // OpenFlow port numbers are physical port + 1; the CPU is port 9, the
@@ -53,7 +58,7 @@ struct fabric_config {
 
 enum : u8 {
 	TABLE_CLASSIFY = 0, TABLE_LEARN = 1, TABLE_L2 = 2, TABLE_FLOOD = 3,
-	TABLE_LIMIT_IN = 4, TABLE_STORM = 5, TABLE_STORM_GROUP = 6, TABLE_LIMIT_OUT = 7, TABLE_PICKED = 8,
+	TABLE_LIMIT_IN = 4, TABLE_STORM = 5, TABLE_STORM_GROUP = 6, TABLE_LIMIT_OUT = 7, TABLE_PICKED = 8, TABLE_MIRROR = 9,
 };
 
 std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b,

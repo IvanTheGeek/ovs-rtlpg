@@ -1,6 +1,7 @@
 // compiler.cpp - see compiler.h.
 #include "fabric/compiler.h"
 #include "fabric/limits.h"
+#include "sys/mirror.h"
 #include "sys/rma.h"
 #include "sys/trunk.h"
 
@@ -24,8 +25,11 @@ enum : u32 { ETH_P_RRCP = 0x8899, RLDP_EN = 0x01 };
 // Metadata: bits 9:0 the ingress port's isolation mask; bit 10 set by table 0
 // when the frame came in untagged (table 0 pushes a tag on every frame); bits
 // 13:11 the ingress port's trunk group + 1, 0 without one; bits 31:16 the
-// OpenFlow port that OVS picked of a trunk group, for table 8.
+// OpenFlow port that OVS picked of a trunk group, for table 8. For a mirror
+// port's copy, bit 37: one is wanted; 38: the mirror port has the frame; 39:
+// table 0 has seen to it.
 enum : u64 { META_ISOLATION = 0x3ff, META_UNTAGGED = 0x400, META_TRUNK = 0x3800, META_PICKED = 0xffff0000 };
+enum : u32 { MARK_COPY = 37, MARK_THERE = 38, MARK_SEEN = 39 };
 static constexpr unsigned CPU_PORT = 9;
 
 static u16 pvid(const switch_core &core, unsigned port)
@@ -46,12 +50,14 @@ static flow make(u8 table, u16 priority)
 }
 
 // Out of the one port in `ports`, or of one of them: a trunk group's. `limited`
-// has the ports with a limit on what they send out.
-static of_action out(u32 ports, u32 limited)
+// has the ports with a limit on what they send out, `noted` those of which the
+// mirror port has to know. OVS picks such a port also when it is the only one:
+// it never picks one without a link, and what doesn't go out isn't copied.
+static of_action out(u32 ports, u32 limited, u32 noted = 0)
 {
-	bool const lim = ports & limited;
-	return ports & (ports - 1) ? of_action{of_action::ONE_OF, ports << 1, u8(lim ? TABLE_PICKED : 0)}
-				   : of_action{of_action::OUTPUT, unsigned(__builtin_ctz(ports)) + 1, u8(lim ? TABLE_LIMIT_OUT : 0)};
+	bool const lim = ports & limited, note = ports & noted;
+	return ports & (ports - 1) || note ? of_action{of_action::ONE_OF, ports << 1, u8(lim || note ? TABLE_PICKED : 0)}
+					   : of_action{of_action::OUTPUT, unsigned(__builtin_ctz(ports)) + 1, u8(lim ? TABLE_LIMIT_OUT : 0)};
 }
 
 std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b,
@@ -69,6 +75,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	u32 up = 0;
 	for (unsigned p = 0; p < CPU_PORT; p++)
 		up |= u32(forwarding(p)) << p;
+	mirror const mir(core);
+	u32 const noted = mir.port < 0 ? 0 : 1u << mir.port | mir.out;
 	auto isolation = [&](unsigned p) -> u64 {
 		u64 m = core.reg(PORT_ISOLATION + 4 * p) & 0x3ff;
 		if (trunk_of(core, p) >= 0)
@@ -76,6 +84,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		for (unsigned q : ports)
 			if (!forwarding(q))
 				m &= ~(1ull << q);	// nothing leaves through a port that isn't forwarding
+		if (mir.out >> p & 1)
+			m &= ~(1ull << p);	// OVS sends nothing back, but table 8 would have it copied
 		return m;
 	};
 	u32 limited_out = 0;
@@ -97,7 +107,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			if (!(left >> p & 1))
 				continue;
 			u32 const same = left & trunk_ports(core, p);
-			(untagged(vl, p) ? untag : tag).push_back(out(same, limited_out));
+			(untagged(vl, p) ? untag : tag).push_back(out(same, limited_out, noted));
 			left &= ~same;
 		}
 		if (left >> CPU_PORT & 1)
@@ -147,6 +157,27 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		r.eth_type = ETH_P_RRCP;
 		r.actions.push_back({of_action::CONTROLLER});
 		fl.push_back(r);
+	}
+
+	// 0: what comes in where the mirror port may get something of it. All else
+	// here and in the other tables is done for the frame first, and then table 9
+	// looks whether the mirror port gets a copy. It looks like what was kept last:
+	// the frame as it came in, or as table 8 has it go out.
+	for (unsigned p : ports) {
+		bool const in = mir.in >> p & 1;
+		if (!mir.from(core, p) || !(in || mir.out & ~(1u << p)))
+			continue;
+		flow f = make(TABLE_CLASSIFY, 300);
+		f.in_port = p + 1;
+		f.meta_mask = 1ull << MARK_SEEN;
+		f.actions.push_back({of_action::MARK, MARK_SEEN});
+		if (in) {
+			f.actions.push_back({of_action::MARK, MARK_COPY});
+			f.actions.push_back({of_action::KEEP_TAG});
+		}
+		f.actions.push_back({of_action::RESUBMIT, TABLE_CLASSIFY});
+		f.actions.push_back({of_action::RESUBMIT, TABLE_MIRROR});
+		fl.push_back(f);
 	}
 
 	// 0: classify
@@ -244,7 +275,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		else if (to) {
 			if (untagged(tables.vlan(vid), q))
 				d.actions.push_back({of_action::POP_VLAN});
-			d.actions.push_back(out(to, limited_out));
+			d.actions.push_back(out(to, limited_out, noted));
 		}
 		fl.push_back(d);
 	}
@@ -416,16 +447,32 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		fl.push_back(f);
 	}
 
-	// 4 to 7: the limits, and 8
+	// 4 to 7: the limits, 8: the port that was picked, and 9: the mirror port's copy
 	compile_limits(core, ports, fl);
-	for (unsigned p : ports)
-		if (trunk_of(core, p) >= 0 && trunk_ports(core, p) & limited_out) {
-			flow f = make(TABLE_PICKED, 1);
-			f.meta = u64(p + 1) << 16;
-			f.meta_mask = META_PICKED;
-			f.actions.push_back(out(1u << p, limited_out));
-			fl.push_back(f);
+	for (unsigned p : ports) {
+		u32 const group = trunk_ports(core, p);
+		if (!(group & noted || (trunk_of(core, p) >= 0 && group & limited_out)))
+			continue;
+		flow f = make(TABLE_PICKED, 1);
+		f.meta = u64(p + 1) << 16;
+		f.meta_mask = META_PICKED;
+		if (int(p) == mir.port)
+			f.actions.push_back({of_action::MARK, MARK_THERE});
+		if (mir.out >> p & 1) {
+			f.actions.push_back({of_action::MARK, MARK_COPY});
+			f.actions.push_back({of_action::KEEP_TAG});
 		}
+		f.actions.push_back(out(1u << p, limited_out));
+		fl.push_back(f);
+	}
+	if (mir.port >= 0) {
+		flow f = make(TABLE_MIRROR, 1);
+		f.meta = 1ull << MARK_COPY;
+		f.meta_mask = 1ull << MARK_COPY | 1ull << MARK_THERE;
+		f.actions.push_back({of_action::KEPT_TAG});
+		f.actions.push_back(out(1u << mir.port, limited_out));
+		fl.push_back(f);
+	}
 	return fl;
 }
 

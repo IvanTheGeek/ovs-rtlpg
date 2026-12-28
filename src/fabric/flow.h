@@ -11,10 +11,12 @@
 #include <vector>
 
 struct of_action {
-	enum type_t { OUTPUT, CONTROLLER, PUSH_VLAN, POP_VLAN, SET_VID, ONE_OF, RESUBMIT } type;
+	enum type_t { OUTPUT, CONTROLLER, PUSH_VLAN, POP_VLAN, SET_VID, ONE_OF, RESUBMIT, MARK, KEEP_TAG, KEPT_TAG } type;
 	u32 arg = 0;		// OUTPUT: OpenFlow port; SET_VID: the VID; ONE_OF: bit n OpenFlow
 				// port n, of which OVS picks one that has a link (sys/trunk.h);
-				// RESUBMIT: the table to do what it has for the frame, and come back
+				// RESUBMIT: the table to do what it has for the frame, and come back;
+				// MARK: the bit of metadata to set. KEEP_TAG keeps the VLAN tag that
+				// the frame has, or that it has none, and KEPT_TAG gives it that again
 	// OUTPUT: a table to look the port up in as if the frame came from there. A
 	// meter in it that drops the frame drops this output alone.
 	// ONE_OF: the table that has the output for the port that was picked, which

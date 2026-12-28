@@ -34,7 +34,7 @@ public:
 
 private:
 	void set_pair(unsigned port, unsigned partner);
-	void forward(unsigned port, const u8 *f, size_t n);
+	void forward(unsigned port, const u8 *f, size_t n, bool flood);
 	u64 now_ms() const;
 
 	rtl837x_system &m_sys;

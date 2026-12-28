@@ -176,8 +176,20 @@ the others, so there each output has a `clone` to itself, with the meter in it;
 and of a trunk group, `bundle_load` picks the port first. The CPU's own frames
 pass no meter.
 
-Still to do (phase 5): mirroring, multicast entries and IGMP, per-port learning
-off, the egress tag mode (`VLAN_PORT_EGR_TAG`), counters from OVS stats.
+**A mirror port's copy goes out last** (`src/sys/mirror.h`, which has the rule as
+it was measured on a switch, and what is assumed). A flow in table 0 has the
+frame go through all the others first, by a `resubmit`, and then look into table
+9. There the copy goes out, if one is wanted and the mirror port hasn't had the
+frame. Two bits in metadata say so. They are set where a frame leaves by the
+mirror port, or by one whose sent frames are copied: there `bundle_load` picks
+the port even if it is the only one, since it never picks one without a link,
+and table 8 has the marks and the output. Register 1 has the VLAN tag for the
+copy, as the frame came in or as it leaves by the copied port. Open vSwitch has
+mirrors of its own, but no OpenFlow message sets them, and the port that such a
+mirror sends to gets nothing else; the chip's does.
+
+Still to do (phase 5): multicast entries and IGMP, per-port learning off, the
+egress tag mode (`VLAN_PORT_EGR_TAG`), counters from OVS stats.
 Unknowns: the ageing time register (300 s, `--ageing S` for tests), and whether
 a full L2 table floods (it does here).
 
@@ -429,7 +441,7 @@ floods forever.
   whether the ASIC fills in UDP checksums, whether TX DMA wraps.
 - Which registers the boot polls, and with what expected values.
 - The table-access protocol per table (`TBL_CTRL` encoding), flood-mask
-  registers, mirroring registers.
+  registers.
 - ~~Whether OVS accepts packet-out `in_port=CONTROLLER` + `resubmit`~~: it
   does (OVS 3.5, OpenFlow 1.3): the frame enters table 0 with
   `in_port=CONTROLLER` and runs through the pipeline, so "normal lookup"

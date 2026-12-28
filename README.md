@@ -19,7 +19,8 @@ whole thing behaves as a real managed switch with an IP. See
   set, so OVS forwards exactly as the firmware configured the chip — VLANs,
   PVIDs, accepted frame types, the ingress filter, isolation, L2 learning and
   ageing, STP's port states, link aggregation, rate limits and storm control,
-  and what the chip keeps for its CPU or drops (IGMP, BPDUs, LACP, LLDP).
+  port mirroring, and what the chip keeps for its CPU or drops (IGMP, BPDUs,
+  LACP, LLDP).
 
 Not modelled: analog PHY/SerDes behaviour, line-rate throughput or latency,
 the exact L2 hash/capacity, and the boot ROM. A chip reset reloads the code
@@ -206,7 +207,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, BPDUs, LACP and LLDP, link aggregation, rate limits and storm control, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, BPDUs, LACP and LLDP, link aggregation, rate limits and storm control, port mirroring, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -233,6 +234,8 @@ beside this checkout. They use this repository's simulator and libraries
   one that isn't, and one with an entry for a single sender.
 - **`tests/limits`** checks the meters that rate limits and storm control
   become, which frames pass which of them, and how they reach OVS.
+- **`tests/mirror`** has what a real switch copied to its mirror port of 132
+  frames, and checks that rtlsim does the same.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 
