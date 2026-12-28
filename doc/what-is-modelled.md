@@ -38,6 +38,7 @@ logged ("unmodelled").
 | Link aggregation, static and LACP: a group's ports are one link | from the firmware's documents, with real switches (`src/sys/trunk.h`) | Which port a conversation takes: here Open vSwitch's hash picks it, whatever the firmware sets. An RTL8372 picks one of two by the lowest bit of every half byte in the MACs, IP addresses and ports: by whether the number of ones is odd. And there the addresses learned on a port stay when its link goes, as long as the group has another; here they go |
 | IGMP snooping and IPv4 multicast | measured, RTL8372 and RTL8373 ([igmp-multicast.md](igmp-multicast.md)) | The flood mask for unknown groups, the chip's router ports; IGMPv3 on a switch |
 | Rate limits of a port, in and out, and storm control, with `--ofp`: what is over the rate is dropped | the registers and which frames count from the firmware and its documents; the rates, a storm's burst and the storm limit's kinds measured by RTLPlayground's users on real switches (`src/fabric/limits.h`); that the source of a frame over a port's limit isn't learned measured on an RTL8372 | Pause frames, by which a port set to flow control slows the other end down: here it drops, too. What is to go out over the rate waits on an RTL8372; here it is dropped. A frame's check sequence isn't counted, so up to 7 % more gets through. A port that drops lets 64 KB through at once on an RTL8372, at any rate; here it's what the port takes in 250 ms, at least 64 KB. A storm's burst is 10 ms at the rate or more. The CPU's own frames always go out. Whether the source of a frame that a storm limit drops is learned (here it is) |
+| Port mirroring: which frames the mirror port gets, each once, and with which VLAN tag | measured, RTL8372, with 132 frames (`src/sys/mirror.h`) | Of a frame that two copied ports send, one with a tag and one without, the copy has none here; what a storm limit drops isn't copied here, and a mirror port in a trunk group gets nothing of what comes in on the group: all three assumed. The CPU's port as the mirror port, or as a copied one, for which the firmware has no command |
 | Loop detection | the probe and the registers measured, RTL8373 (`src/sys/rldp.h`) | |
 | A port's counters: its frames and bytes, with `--ofp` and `--nic`, from 0 after a chip reset | measured, RTL8372 (`src/sys/tables.h`) | Which frames were unicast, multicast or broadcast, how long they were, errors and drops: all of these read 0 |
 | The CPU's port: ring, CPU tag, DMA, interrupt | from the firmware's driver (`src/sys/nic.h`) | How much the ring holds, the reason in the CPU tag (0 here), whether the chip fills in UDP checksums |
@@ -57,9 +58,12 @@ logged ("unmodelled").
 The firmware takes them, shows them and writes the chip's registers, and
 frames go on as if they weren't there:
 
-- **Mirroring, the longest frame, EEE.**
+- **The longest frame, EEE.**
 - **Rate limits and storm control with `--nic` or `--control`:** there is no Open
   vSwitch to hold them.
+- **Port mirroring with `--nic`,** which has a cable on one port only. With
+  `--control`, only what the CPU sends and loop probes are copied, as nothing
+  else goes from one port to another there.
 - **How fast a link is:** a port's speed and duplex setting changes the link, and
   what the firmware shows, but frames pass at full speed, and in both directions
   at once, whatever the link says.
