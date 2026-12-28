@@ -26,7 +26,8 @@ const char *switch_core::name(u16 addr)
 
 switch_core::switch_core()
 {
-	static std::mt19937 rng(1);
+	static std::mt19937_64 rng(1);
+	static u64 number;
 	// RESET: the NIC reset bit clears when the reset is done (at once);
 	// the SoC reset bit resets the chip.
 	on_write(0x0024, [this](u32 v) {
@@ -34,8 +35,17 @@ switch_core::switch_core()
 			soc_reset();
 		return v & ~0x05u;
 	});
-	on_read(0x107c, [](u32) { return u32(rng()); });	// RAND_NUM0
-	on_read(0x1080, [](u32) { return u32(rng()); });	// RAND_NUM1
+	// A random number of 48 bits. The chip has a new one when RLDP_RLPP's bit
+	// 3 asks for it, and then clears the bit; until the next time every read
+	// gives the same. Measured on an RTL8372. What it has before the first
+	// one isn't known: 0 here.
+	on_write(0x106c, [](u32 v) {
+		if (v & 8)
+			number = rng();
+		return v & ~8u;
+	});
+	on_read(0x107c, [](u32) { return u32(number); });			// RAND_NUM0
+	on_read(0x1080, [](u32) { return u32(number >> 32) & 0xffff; });	// RAND_NUM1
 }
 
 bool switch_core::owns(u8 s)

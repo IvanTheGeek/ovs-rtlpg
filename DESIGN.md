@@ -117,7 +117,8 @@ traced. Registers that need behaviour get a handler:
 - **Link and port status**: from the PHY model.
 - **MIB counters** (`STAT_*`): from OVS port and flow stats.
 - **Reset** (`REG_RESET`, chip reset): resets the CPU; flash and the PHY state persist.
-- **Random number** (`RAND_NUM*`), the seconds counter.
+- **Random number** (`RAND_NUM*`): 48 bits, new ones when bit 3 of `RLDP_RLPP`
+  asks for them. The seconds counter.
 
 **Boot-time state:** seed the register file from a register dump taken on
 silicon. RTLPlayground has `regget`, so a CLI script on the bench board can do it.
