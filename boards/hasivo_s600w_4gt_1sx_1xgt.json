@@ -18,6 +18,6 @@
     {"phys": 6, "front": "3"},
     {"phys": 7, "front": "4"},
     {"phys": 8, "front": "5", "sfp": {"slot": 1, "detect_gpio": 30, "los_gpio": 37, "i2c": [39, 40], "module": null}},
-    {"phys": 3, "front": "6"}
+    {"phys": 3, "front": "6", "speed": "10g"}
   ]
 }

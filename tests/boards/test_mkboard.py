@@ -11,9 +11,11 @@ each form:
   PCB_init.c;
 - since 2026-12-01: the same files, with the cages in sds_settings[].
 
-mkboard.py --all drafts the same board from each, and rtlsim takes it. A tree
-without machines is an error. With --rtlpg (make test's RTLPG, if it is there)
-it drafts every machine of that tree too.
+mkboard.py --all drafts the same board from each, and rtlsim takes it. The same
+for a board with two copper ports in the cages' place, one of them 10G, which
+was in .n_10g until 2026-11-28 and is an EPHY_RTL8261BE in sds_settings[] since.
+A tree without machines is an error. With --rtlpg (make test's RTLPG, if it is
+there) it drafts every machine of that tree too.
 """
 import argparse, glob, json, os, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,6 +71,18 @@ WANT = {
               {"phys": 3, "front": "6", "sfp": {"slot": 2, "detect_gpio": 37, "los_gpio": None, "i2c": [41, 40], "module": None}}],
     "chips": [{"type": "rtl8238b", "i2c": [47, 46], "addr": "0x20"}],
 }
+COPPER = {
+    "n_10g": STRUCT % """.log_to_phys_port = {0, 0, 0, 5, 1, 2, 3, 4, 6},
+	.is_sfp = {0, 0, 0, 0, 0, 0, 0, 0, 0},
+	.n_10g = 1,""",
+    "EPHY_RTL8261BE": STRUCT % """.log_to_phys_port = {NOP, NOP, NOP, 5, 1, 2, 3, 4, 6},
+	.sds_settings[0] = EPHY_RTL8261BE(PHY_ADDR_RTL8261BE_MAC3_DEFAULT, GPIO_NA, rtl8261be_settings),
+	.sds_settings[1] = EPHY_RTL8221B(PHY_ADDR_RTL8221B_DEFAULT, GPIO_NA),""",
+}
+WANT_COPPER = {"ports": WANT["ports"][:4] + [{"phys": 3, "front": "5", "speed": "10g"}, {"phys": 8, "front": "6"}]}
+TREES = {**{form: (files, WANT) for form, files in FORMS.items()},
+         **{f"a 10G copper port, {form}": ({"machines.json": REGISTRY, f"pcb/{PCB}.c": CHIPSET + c}, WANT_COPPER) for form, c in COPPER.items()},
+         "no machines": ({}, None)}
 failures = 0
 
 
@@ -94,7 +108,7 @@ def main():
         image = os.path.join(d, "fw.bin")
         with open(image, "wb") as f:
             f.write(IMAGE)
-        for n, (form, files) in enumerate({**FORMS, "no machines": {}}.items()):
+        for n, (form, (files, want)) in enumerate(TREES.items()):
             tree, out = os.path.join(d, f"tree{n}"), os.path.join(d, f"boards{n}")
             os.makedirs(os.path.join(tree, "machine/pcb"))
             for name, text in {"../rtl837x_pins.h": PINS, **files}.items():
@@ -108,7 +122,7 @@ def main():
                 check(False, f"{form}: no board: {(r.stdout + r.stderr).strip()[-300:]}")
                 continue
             (path, got), = boards.items()
-            wrong = {k: got.get(k) for k in WANT if got.get(k) != WANT[k]}
+            wrong = {k: got.get(k) for k in want if got.get(k) != want[k]}
             check(not wrong, f"{form}: the board" + (f" has {wrong}" if wrong else ""))
             r = subprocess.run([a.rtlsim, "--image", image, "--cycles", "1000", "--quiet", "--board", path],
                                stdin=subprocess.DEVNULL, capture_output=True, text=True)

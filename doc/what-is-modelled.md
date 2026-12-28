@@ -44,8 +44,9 @@ logged ("unmodelled").
 
 | Part | How sure | Not modelled, or open |
 |---|---|---|
-| Links: a port is up at the speed it is given (`--link`, or its OVS port), and down at both ends while the firmware has it switched off | from the firmware; its cable test relies on the second | Negotiation, so a port's speed and duplex settings and what its other end offers; errors, anything analog |
-| What a copper port's PHY says of its link: up, its speed, full duplex | Linux's driver and the firmware read it alike; an RTL8221B's readings fit | Negotiation, master, pause and crossover read 0 there; no link is half duplex |
+| Links: a copper port is up at the best speed and duplex that it and its cable's other end offer, and down at both ends if they have nothing in common or the firmware has the port switched off | measured, RTL8372, by RTLPlayground's users (`negotiate()`, `src/sys/system.cpp`); a link at half duplex: assumed | The 2 to 4 seconds a real link takes to come up; a forced speed, with negotiation off, which only the firmware's cable test uses; errors, anything analog |
+| The other end of a cable offers all speeds up to the one it is given (`--link`; 1G without) at both duplexes, or at half only, as a hub (`100m-half`) | assumed | Pause and EEE, which it never offers. Two simulated switches don't tell each other what they are set to: each sees such an other end |
+| What a copper port's PHY says: its offer, the other end's, the link, its speed and duplex | Linux's driver and the firmware read it alike, and it fits what users of real switches have posted | Master, pause and crossover read 0 there |
 | SFP cages: the pins, a module's EEPROM and readings | from the firmware | Writes to a module |
 | The RTL8238B, a PoE controller: takes its firmware image | what the firmware expects of it (`src/sys/rtl8238b.h`) | Everything about power |
 
@@ -54,9 +55,10 @@ logged ("unmodelled").
 The firmware takes them, shows them and writes the chip's registers, and
 frames go on as if they weren't there:
 
-- **A port's speed and duplex:** the link stays as it was, at its cable's
-  speed and full duplex, and the firmware shows it so.
 - **Mirroring, storm control, rate limits, the longest frame, EEE.**
+- **How fast a link is:** a port's speed and duplex setting changes the link, and
+  what the firmware shows, but frames pass at full speed, and in both directions
+  at once, whatever the link says.
 
 What a real switch still has to show, whatever passes here: its speed, its
 timing under load, its links, and that an update is safe to flash
