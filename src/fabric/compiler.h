@@ -24,6 +24,15 @@
 //     allows, tagged first, then with the tag popped to the untagged ones
 //     (the VLAN entry's untag mask). The CPU's copy goes to the controller.
 // Wherever a frame goes to a trunk group, OVS picks one of its ports.
+// A limit (fabric/limits.h) is a flow with a meter in a table of its own. The
+// other tables look there, by a resubmit, only where some port has such a limit:
+//   4 what a port takes in: before all else in table 0, but for what is trapped
+//     there; some kinds of frames have a flow without a meter;
+//   5 storm control of what floods: before table 3 sends anything out;
+//   6 storm control of multicast to a group in the L2 table: the same in table 2;
+//   7 what a port sends out: for each output on its own;
+//   8 the output for the port that OVS picked of a trunk group, when a port of
+//     the group has a limit in table 7.
 // The frame keeps an 802.1Q tag from table 0 on; the CPU gets it tagged, as
 // the chip's CPU tag carries the VLAN, but a trapped one as it came in.
 // OpenFlow port numbers are physical port + 1; the CPU is port 9, the
@@ -42,12 +51,15 @@ struct fabric_config {
 	u16 ageing_s = 300;		// L2 ageing time
 };
 
-enum : u8 { TABLE_CLASSIFY = 0, TABLE_LEARN = 1, TABLE_L2 = 2, TABLE_FLOOD = 3 };
+enum : u8 {
+	TABLE_CLASSIFY = 0, TABLE_LEARN = 1, TABLE_L2 = 2, TABLE_FLOOD = 3,
+	TABLE_LIMIT_IN = 4, TABLE_STORM = 5, TABLE_STORM_GROUP = 6, TABLE_LIMIT_OUT = 7, TABLE_PICKED = 8,
+};
 
 std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b,
 				const fabric_config &cfg = {});
 
-// The flow set, one flow a line, in a stable order.
+// The flow set, its meters first, one a line, in a stable order.
 std::string flows_text(const std::vector<flow> &flows);
 
 #endif

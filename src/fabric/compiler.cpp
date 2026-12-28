@@ -1,5 +1,6 @@
 // compiler.cpp - see compiler.h.
 #include "fabric/compiler.h"
+#include "fabric/limits.h"
 #include "sys/rma.h"
 #include "sys/trunk.h"
 
@@ -22,8 +23,9 @@ enum : u32 { IGMP_TRAP = 0x2a, ETH_P_IP = 0x0800, IPPROTO_IGMP = 2 };
 enum : u32 { ETH_P_RRCP = 0x8899, RLDP_EN = 0x01 };
 // Metadata: bits 9:0 the ingress port's isolation mask; bit 10 set by table 0
 // when the frame came in untagged (table 0 pushes a tag on every frame); bits
-// 13:11 the ingress port's trunk group + 1, 0 without one.
-enum : u64 { META_ISOLATION = 0x3ff, META_UNTAGGED = 0x400, META_TRUNK = 0x3800 };
+// 13:11 the ingress port's trunk group + 1, 0 without one; bits 31:16 the
+// OpenFlow port that OVS picked of a trunk group, for table 8.
+enum : u64 { META_ISOLATION = 0x3ff, META_UNTAGGED = 0x400, META_TRUNK = 0x3800, META_PICKED = 0xffff0000 };
 static constexpr unsigned CPU_PORT = 9;
 
 static u16 pvid(const switch_core &core, unsigned port)
@@ -43,11 +45,13 @@ static flow make(u8 table, u16 priority)
 	return f;
 }
 
-// Out of the one port in `ports`, or of one of them: a trunk group's.
-static of_action out(u32 ports)
+// Out of the one port in `ports`, or of one of them: a trunk group's. `limited`
+// has the ports with a limit on what they send out.
+static of_action out(u32 ports, u32 limited)
 {
-	return ports & (ports - 1) ? of_action{of_action::ONE_OF, ports << 1}
-				   : of_action{of_action::OUTPUT, unsigned(__builtin_ctz(ports)) + 1};
+	bool const lim = ports & limited;
+	return ports & (ports - 1) ? of_action{of_action::ONE_OF, ports << 1, u8(lim ? TABLE_PICKED : 0)}
+				   : of_action{of_action::OUTPUT, unsigned(__builtin_ctz(ports)) + 1, u8(lim ? TABLE_LIMIT_OUT : 0)};
 }
 
 std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b,
@@ -74,21 +78,32 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 				m &= ~(1ull << q);	// nothing leaves through a port that isn't forwarding
 		return m;
 	};
+	u32 limited_out = 0;
+	bool storms = false, group_storms = false;
+	for (unsigned p : ports) {
+		limited_out |= u32(limit_out(core, p).id != 0) << p;
+		storms |= limit_storm(core, p, STORM_BROADCAST).id || limit_storm(core, p, STORM_UNICAST).id
+			|| limit_storm(core, p, STORM_MULTICAST).id;
+		group_storms |= limit_storm(core, p, STORM_GROUP).id != 0;
+	}
 	// A frame in the VLAN whose entry is `vl` goes to its members in `to`: the
 	// tagged ones and the CPU first, then with the tag popped the untagged
-	// ones. A trunk group is one of them, tagged as its first member is.
-	auto spread = [&](flow &f, u32 vl, u64 to) {
+	// ones. A trunk group is one of them, tagged as its first member is. First
+	// the frame passes the storm limits in `storm`, if that isn't 0.
+	auto spread = [&](flow &f, u32 vl, u64 to, u8 storm) {
 		std::vector<of_action> tag, untag;
 		u32 left = u32(to) & ((vl & VLAN_VALID) ? vl & 0x3ff : 0);
 		for (unsigned p : ports) {
 			if (!(left >> p & 1))
 				continue;
 			u32 const same = left & trunk_ports(core, p);
-			(untagged(vl, p) ? untag : tag).push_back(out(same));
+			(untagged(vl, p) ? untag : tag).push_back(out(same, limited_out));
 			left &= ~same;
 		}
 		if (left >> CPU_PORT & 1)
 			tag.push_back({of_action::CONTROLLER});
+		if (storm && !(tag.empty() && untag.empty()))
+			f.actions.push_back({of_action::RESUBMIT, storm});
 		f.actions.insert(f.actions.end(), tag.begin(), tag.end());
 		if (!untag.empty())
 			f.actions.push_back({of_action::POP_VLAN});
@@ -141,11 +156,15 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		u16 const pv = pvid(core, p);
 		u64 const trunk = u64(trunk_of(core, p) + 1) << 11;
 		u64 const meta = isolation(p) | trunk, meta_mask = META_ISOLATION | (trunk ? META_TRUNK : 0);
+		std::vector<of_action> limit;
+		if (limit_in(core, p).id)
+			limit.push_back({of_action::RESUBMIT, TABLE_LIMIT_IN});
 		if (mode != 1 && (!filter || member(tables.vlan(pv), p))) {
 			for (int tagged = 0; tagged < 2; tagged++) {	// untagged, priority-tagged
 				flow f = make(TABLE_CLASSIFY, 200);
 				f.in_port = p + 1;
 				f.vlan_vid = tagged ? flow::VID_PRESENT : 0;
+				f.actions = limit;
 				if (!tagged)
 					f.actions.push_back({of_action::PUSH_VLAN, 0x8100});
 				f.actions.push_back({of_action::SET_VID, pv});
@@ -162,6 +181,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			f.in_port = p + 1;
 			f.vlan_vid = flow::VID_PRESENT;
 			f.vlan_mask = flow::VID_PRESENT;
+			f.actions = limit;
 			f.write_meta = meta;
 			f.write_meta_mask = meta_mask;
 			f.goto_table = TABLE_LEARN;
@@ -174,6 +194,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			flow f = make(TABLE_CLASSIFY, 100);
 			f.in_port = p + 1;
 			f.vlan_vid = flow::VID_PRESENT | v;
+			f.actions = limit;
 			f.write_meta = meta;
 			f.write_meta_mask = meta_mask;
 			f.goto_table = TABLE_LEARN;
@@ -223,7 +244,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		else if (to) {
 			if (untagged(tables.vlan(vid), q))
 				d.actions.push_back({of_action::POP_VLAN});
-			d.actions.push_back(out(to));
+			d.actions.push_back(out(to, limited_out));
 		}
 		fl.push_back(d);
 	}
@@ -282,7 +303,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			f.vlan_vid = flow::VID_PRESENT | v;
 			f.meta = m;
 			f.meta_mask = 0x3ff;
-			spread(f, vl, m);
+			spread(f, vl, m, storms ? TABLE_STORM : 0);
 			if (!f.actions.empty())
 				fl.push_back(f);
 		}
@@ -314,7 +335,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			f.meta_mask = 0x3ff;
 			f.has_dst = true;
 			std::copy(mac, mac + 6, f.dst.begin());
-			spread(f, vl, m & mm);
+			spread(f, vl, m & mm, group_storms ? TABLE_STORM_GROUP : 0);
 			fl.push_back(f);
 		}
 	}
@@ -356,7 +377,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 				f.eth_type = ETH_P_IP;
 				f.has_ipv4_dst = true;
 				f.ipv4_dst = d;
-				spread(f, vl, m & mm);
+				spread(f, vl, m & mm, group_storms ? TABLE_STORM_GROUP : 0);
 				fl.push_back(f);	// no actions: a known group with no member here drops
 			}
 		}
@@ -394,6 +415,17 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		f.goto_table = TABLE_FLOOD;
 		fl.push_back(f);
 	}
+
+	// 4 to 7: the limits, and 8
+	compile_limits(core, ports, fl);
+	for (unsigned p : ports)
+		if (trunk_of(core, p) >= 0 && trunk_ports(core, p) & limited_out) {
+			flow f = make(TABLE_PICKED, 1);
+			f.meta = u64(p + 1) << 16;
+			f.meta_mask = META_PICKED;
+			f.actions.push_back(out(1u << p, limited_out));
+			fl.push_back(f);
+		}
 	return fl;
 }
 
@@ -406,7 +438,13 @@ std::string flows_text(const std::vector<flow> &flows)
 		rows.emplace_back(k + f.match_text(), f.text());
 	}
 	std::sort(rows.begin(), rows.end());
+	std::map<u32, std::string> meters;
+	for (auto &f : flows)
+		if (f.meter.id)
+			meters[f.meter.id] = f.meter.text();
 	std::string s;
+	for (auto &m : meters)
+		s += m.second + "\n";
 	for (auto &r : rows)
 		s += r.second + "\n";
 	return s;

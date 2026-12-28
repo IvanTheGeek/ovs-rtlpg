@@ -23,8 +23,8 @@ whole thing behaves as a real managed switch with an IP. See
 - The fabric: a compiler from the chip's register state to an OpenFlow flow
   set, so OVS forwards exactly as the firmware configured the chip — VLANs,
   PVIDs, accepted frame types, the ingress filter, isolation, L2 learning and
-  ageing, STP's port states, link aggregation, and what the chip keeps for its
-  CPU or drops (IGMP, BPDUs, LACP, LLDP).
+  ageing, STP's port states, link aggregation, rate limits and storm control,
+  and what the chip keeps for its CPU or drops (IGMP, BPDUs, LACP, LLDP).
 
 Not modelled: analog PHY/SerDes behaviour, line-rate throughput or latency,
 the exact L2 hash/capacity, and the boot ROM. A chip reset reloads the code
@@ -163,7 +163,7 @@ bytes) answers on the cage's I2C bus. `tools/mksfp.py` writes one
 | `--flash-secreg FILE` | what the flash chip's security registers hold |
 | `--early-reset-hang --switch-init REG:MASK`, `--no-early-reset-hang` | a chip reset before that write hangs the chip, as an RTL8373 did, or doesn't (`--control` has the first on; without the second nothing hangs) |
 | `--trace`, `--trace-sfr`, `--trace-reg`, `--trace-flash`, `--trace-nic`, `--trace-i2c`, `--trace-of`, `--trace-pse`, `--trace-reset` | trace output on stderr |
-| `--print-flows` | print the compiled flow set at exit |
+| `--print-flows` | print the compiled flow set at exit, its meters first |
 | `--stats`, `--quiet` | summary counters; suppress the "unmodelled" log |
 | `--cov FILE` | write which instructions ran, for `tools/cov_report.py` |
 
@@ -231,7 +231,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, the port counters, loop detection, BPDUs, LACP and LLDP, link aggregation, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, the port counters, loop detection, BPDUs, LACP and LLDP, link aggregation, rate limits and storm control, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -276,6 +276,8 @@ beside this checkout. They use this repository's simulator and libraries
   one that isn't, and one with an entry for a single sender.
 - **`tests/cpu`** has small programs for the 8051: its timers, asleep and
   awake, what else ends a sleep, and the extra interrupts 2 to 5.
+- **`tests/limits`** checks the meters that rate limits and storm control
+  become, which frames pass which of them, and how they reach OVS.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 - **`tests/boards`** has `tools/mkboard.py` draft one board from each form

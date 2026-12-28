@@ -1,11 +1,11 @@
 # rtlsim — an RTL837x switch, simulated as an Open vSwitch bridge
 
 Status: phases 1-4 built, and of phase 5 (Fabric II) STP's port states, the
-traps, IGMP snooping, loop detection and link aggregation. The switch runs as an OVS bridge
-whose flows are compiled from the chip's state. The CPU port's NIC and the
-firmware's TCP/IP, the web UI, SFP modules and firmware updates all work.
-Still to do: mirroring and meters. See README.md. Where this
-page describes something that isn't built, it says so.
+traps, IGMP snooping, loop detection, link aggregation, rate limits and storm
+control. The switch runs as an OVS bridge whose flows are compiled from the
+chip's state. The CPU port's NIC and the firmware's TCP/IP, the web UI, SFP
+modules and firmware updates all work. Still to do: mirroring. See README.md.
+Where this page describes something that isn't built, it says so.
 
 ## Goal
 
@@ -159,6 +159,7 @@ Built:
 | 1 learn | (VID, src MAC) known on this in_port → on; else also a copy to the controller | L2 table |
 | 2 L2 | trapped IGMP → the CPU alone, as the frame came in; known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, L2 table, untag mask |
 | 3 flood | the VLAN's members the isolation mask allows: tagged ones and the CPU first, then `pop_vlan` and the untagged ones | VLAN table |
+| 4 to 8 limits | what a port takes in (4), storm control (5, and 6 for known groups), what a port sends out (7), the port that OVS picked of a trunk group (8): only where a port has such a limit, and the tables above look there by a `resubmit` | `IGBW_*`, `EGBW_PORT_CTRL`, `STORM_*`, the chip's meters |
 
 IPv4 multicast has flows in table 2 as well: a snooped group goes to its
 members, and what an unknown one does is the port's lookup-miss action
@@ -188,12 +189,22 @@ group is left out of where the port's frames may go, and table 1 knows an
 address on all of its ports. The frames that rtlsim switches itself, the CPU's
 and other switches' loop probes, take the lowest member with a link.
 
-Still to do: mirroring, storm control and rate limits as meters, per-port
-learning off, the learning port state (it learns nothing here), the egress
-tag mode (`VLAN_PORT_EGR_TAG`), and the firmware's
-static entries for 01:80:c2:00:00:00. Unknowns: the ageing time register
-(300 s, `--ageing S` for tests), and whether a full L2 table floods (it does
-here).
+**A limit is an OVS meter** (`src/fabric/limits.h`, which also says what is
+known of the chip's and where OVS's differ): a port's rate in and out
+(`IGBW_PORT_CTRL`, `EGBW_PORT_CTRL`), and each kind of storm control
+(`STORM_CTRL` and the chip's 64 meters). The meters' flows are in tables of
+their own, where the others look by a `resubmit`, and only if a port has such a
+limit. A meter that drops a frame ends the whole action list. That is right for
+what a port takes in and for a storm. What one port sends out says nothing about
+the others, so there each output has a `clone` to itself, with the meter in it;
+and of a trunk group, `bundle_load` picks the port first. The CPU's own frames
+pass no meter.
+
+Still to do: mirroring, per-port learning off, the learning port state (it
+learns nothing here), the egress tag mode (`VLAN_PORT_EGR_TAG`), and the
+firmware's static entries for 01:80:c2:00:00:00. Unknowns: the ageing time
+register (300 s, `--ageing S` for tests), and whether a full L2 table floods
+(it does here).
 
 Note: `isolate P PORTS` writes exactly that mask, without the CPU port, so
 port P can't reach the switch's own address afterwards. That's the
@@ -424,9 +435,9 @@ turn STP or loop detection on before cabling one.
    link, NIC ↔ packet-in/out. Done when you can ping the switch IP and load the web UI.
 4. **Fabric I:** VLAN, PVID, frame types, ingress filter, L2 learn/static/ageing,
    flooding, isolation. Done when the VLAN tests pass and match silicon traces.
-5. **Fabric II:** STP states, traps, IGMP, loop detection and LAG are there;
-   mirroring and meters/storm aren't. Of the counters, a port's frames and
-   bytes are.
+5. **Fabric II:** STP states, traps, IGMP, loop detection, LAG, rate limits and
+   storm control are there; mirroring isn't. Of the counters, a port's frames
+   and bytes are.
 6. **Networks:** the topology runner is there, with tests of two switches;
    hybrid with the bench isn't.
 

@@ -19,8 +19,9 @@ or someone deleted it. Then its next frame has it learned again.
 import argparse, os, socket, struct, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-HELLO, ECHO_REQUEST, ECHO_REPLY, PACKET_IN, FLOW_REMOVED, PORT_STATUS, FLOW_MOD = 0, 2, 3, 10, 11, 12, 14
+HELLO, ECHO_REQUEST, ECHO_REPLY, PACKET_IN, FLOW_REMOVED, PORT_STATUS, FLOW_MOD, METER_MOD = 0, 2, 3, 10, 11, 12, 14, 29
 ADD = 0						# a FLOW_MOD's command; the others here delete
+METER_ADD, METER_MODIFY, METER_DELETE, ALL_METERS = 0, 1, 2, 0xffffffff
 IDLE_TIMEOUT, DELETE = 0, 2			# a FLOW_REMOVED's reason
 IN_PORT = 0x80000004				# its OXM header
 LEARN, L2 = 1, 2				# tables (src/fabric/compiler.h)
@@ -36,10 +37,12 @@ def check(cond, msg):
 
 
 class Switch:
-    """The switch's end of an OpenFlow 1.3 connection. flows: (table, priority, match) -> cookie"""
+    """The switch's end of an OpenFlow 1.3 connection. flows: (table, priority, match) -> cookie; meters: ID -> flags,
+    band, its length, rate, burst; got: the messages about either, (kind, command); refused: what OVS doesn't take"""
 
-    def __init__(self, path):
-        self.flows, self.buf = {}, b""
+    def __init__(self, path, flows=(), meters=()):
+        self.flows, self.meters, self.buf = dict(flows), dict(meters), b""
+        self.got, self.refused, self.names = [], [], {}
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.settimeout(10)
         self.sock.connect(path)
@@ -75,16 +78,39 @@ class Switch:
                 return
             if kind == FLOW_MOD:
                 self.flow_mod(body)
+            if kind == METER_MOD:
+                self.meter_mod(body)
 
     def flow_mod(self, b):
         table, command, _, _, priority = struct.unpack_from("!BBHHH", b, 16)
         f = table, priority, b[40:40 + int.from_bytes(b[42:44], "big")]
+        self.got.append((FLOW_MOD, command))
         if command == ADD:
-            self.flows[f] = b[:8]
+            self.flows[f], self.names[f] = b[:8], None
+            at = 40 + (len(f[2]) + 7) // 8 * 8
+            while at < len(b):		# the instructions
+                kind, n = struct.unpack_from("!HH", b, at)
+                if kind == 6:
+                    self.names[f], = struct.unpack_from("!I", b, at + 4)
+                    if self.names[f] not in self.meters:
+                        self.refused.append(f"a flow that names meter {self.names[f]}, which isn't there")
+                at += n
         elif table == 0xff:
             self.flows.clear()
         else:
             self.flows.pop(f, None)
+
+    def meter_mod(self, b):
+        command, flags, meter = struct.unpack_from("!HHI", b)
+        self.got.append((METER_MOD, command))
+        if command == METER_DELETE:		# and the flows that name it
+            gone = list(self.meters) if meter == ALL_METERS else [meter]
+            self.meters = {m: x for m, x in self.meters.items() if m not in gone}
+            self.flows = {f: c for f, c in self.flows.items() if self.names.get(f) not in gone}
+        elif (command == METER_ADD) == (meter in self.meters):
+            self.refused.append(f"{'another' if command == METER_ADD else 'a change of'} meter {meter}")
+        else:
+            self.meters[meter] = flags, *struct.unpack_from("!HHII", b, 8)
 
     def packet_in(self, port, mac):
         """A frame from mac in on a port, as the learn table sends it up."""
@@ -126,11 +152,11 @@ class Switch:
                 and any(f[0] == L2 and mac in f[2] for f in self.flows))
 
 
-def connect(path):
-    """The switch connects, as soon as rtlsim listens."""
+def connect(path, *had):
+    """The switch connects, as soon as rtlsim listens. It may have flows and meters from before."""
     for _ in range(1000):
         try:
-            return Switch(path)
+            return Switch(path, *had)
         except (FileNotFoundError, ConnectionRefusedError):
             time.sleep(0.01)
     raise RuntimeError("rtlsim doesn't listen")

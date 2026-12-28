@@ -10,10 +10,12 @@
 // then one table-miss flow to the controller, so every frame on a front port
 // is a packet-in for the CPU port. set_flows() sends only the difference to
 // what is installed (adds, and strict deletes), and a reconnect installs the
-// whole set again. The CPU's frames are packet-outs.
+// whole set again. The meters that the flows name are kept up with them. The
+// CPU's frames are packet-outs.
 //
-// Messages: HELLO, ECHO, FEATURES, SET_CONFIG, FLOW_MOD, PORT_DESC, PORT_STATS, PORT_MOD,
-// PORT_STATUS, PACKET_IN, PACKET_OUT, FLOW_REMOVED, BARRIER, ERROR (logged).
+// Messages: HELLO, ECHO, FEATURES, SET_CONFIG, FLOW_MOD, METER_MOD, PORT_DESC,
+// PORT_STATS, PORT_MOD, PORT_STATUS, PACKET_IN, PACKET_OUT, FLOW_REMOVED,
+// BARRIER, ERROR (logged).
 #ifndef RTLSIM_OPENFLOW_H
 #define RTLSIM_OPENFLOW_H
 
@@ -67,6 +69,7 @@ private:
 	void sync();
 	void ask_counts();
 	void flow_mod(u8 command, const flow &f);
+	void meter_mod(u16 command, const of_meter &m);
 	void drop();
 
 	std::string m_path;
@@ -82,6 +85,7 @@ private:
 	std::chrono::steady_clock::time_point m_counts_next;
 	std::vector<flow> m_flows;				// what should be installed
 	std::map<std::string, flow> m_installed;		// by match text
+	std::map<u32, of_meter> m_meters;			// installed, by ID
 	u64 m_cookie = u64(time(nullptr)) << 32;		// the last flow's; another run has others
 };
 
