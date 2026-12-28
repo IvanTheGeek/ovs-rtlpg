@@ -2,6 +2,7 @@
 #include "sys/system.h"
 #include "sys/report.h"
 
+#include <bit>
 #include <sstream>
 
 static constexpr u32 COMMON_LEN = 0x3ffe;	// imagebuilder: bank 0 is 0x0000-0x3ffd
@@ -127,17 +128,75 @@ void rtl837x_system::seed_chip()
 	m_core.on_read(0x000c, [rev](u32 v) { return (v & 0xa0000) == 0xa0000 ? (v & ~0xff00u) | (u32(rev) << 8) : v; });
 }
 
-// A copper port's PHY has the link, too, in register 0xa434 of MMD 31: Linux's
-// RTL_PHYSR (drivers/net/phy/realtek), which RTLPlayground reads the same way
-// for port N show, state.port.N.duplex and LLDP. Bit 2 is the link, bit 3 full
-// duplex, and bits 10:9 and 5:4 are the speed, with the codes of LINKS below.
-// Without a link the speed reads as none of them: an RTL8221B, read under
-// Linux, had 0x1600 then, and 0x12dc at 2.5G. Its other bits (negotiation on,
-// master, pause, crossover) aren't modelled and read 0; every link is full
-// duplex.
-static u16 phy_status(int speed)
+// What a copper port and its other end can link at, a bit each. Of those that
+// both offer the best wins, as IEEE 802.3 ranks them: 10M half and full duplex,
+// 100M half and full, 1G, 2.5G, 5G and 10G, these at full duplex only. The
+// speeds are LINKS's codes, below.
+static constexpr struct { u8 speed, full; } OFFERS[] = {{0, 0}, {0, 1}, {1, 0}, {1, 1}, {2, 1}, {5, 1}, {6, 1}, {4, 1}};
+static constexpr u8 HALVES = 0x05, UP_TO_100M = 0x0f, UP_TO_2G5 = 0x3f;
+static constexpr u8 UP_TO[] = {0x03, UP_TO_100M, 0x1f, 0, 0xff, UP_TO_2G5, 0x7f};	// by speed code
+
+// What a port's PHY is set to offer, by the registers that RTLPlayground writes
+// for port N speed and duplex (phy_set_speed()): 0x10 in MMD 7 has 10M and
+// 100M, 0xa412 in MMD 31 1G, and 0x20 in MMD 7 the rest. A 2.5G PHY has no more
+// than that, whatever it is told.
+u8 rtl837x_system::offer(u8 p) const
 {
-	return speed == rtl837x_system::LINK_DOWN ? 0x0600 : u16((speed & 0xc) << 7 | (speed & 3) << 4 | 0x000c);
+	u16 const low = m_core.phy(p, 7, 0x10), gig = m_core.phy(p, 31, 0xa412), high = m_core.phy(p, 7, 0x20);
+	return ((low >> 5 & 0x0f) | (gig >> 5 & 0x10) | (high >> 2 & 0x60) | (high >> 5 & 0x80)) & (m_10g >> p & 1 ? 0xff : UP_TO_2G5);
+}
+
+// The firmware has written one of the registers that start and stop a PHY's
+// negotiation. An offer counts from when it starts: the PHY comes on (bit 11
+// clears, of 0xa610 or of 0xa400 in MMD 31), negotiation does (bit 12 of 0 in
+// MMD 7 and of 0xa400), or it starts anew (bit 9 of either, which clears
+// itself). The link goes then, and is back at the best that both ends offer:
+// port N 1g and port N 100m did so (RTLPlayground's issue 116), and a port set
+// to 100M full linked at that, by the card at the other end, too. With nothing
+// in common there is none. The firmware switches a PHY off for a port that is
+// disabled, for all of them for a moment as it starts (rtl837x_init.c), and by
+// 0xa400 for a second before a cable test, whose link goes and comes back by it
+// (its commit 4050555). With negotiation off the link stays as it is, as that
+// commit saw at 1G; what a PHY does then at the speed that 0xa400 names isn't
+// modelled. Nor is the time all this takes, 2 to 4 seconds on a real switch.
+void rtl837x_system::negotiate(u8 p)
+{
+	u16 const an = m_core.phy(p, 7, 0), control = m_core.phy(p, 31, 0xa400);
+	bool const off = (control | m_core.phy(p, 31, 0xa610)) & 0x0800, on = !off && (an & control & 0x1000);
+	bool const anew = on && (((an | control) & 0x0200) || !(m_negotiating >> p & 1));
+	m_core.set_phy(p, 7, 0, an & ~0x0200);
+	m_core.set_phy(p, 31, 0xa400, control & ~0x0200);
+	m_negotiating = (m_negotiating & ~(1u << p)) | u16(on) << p;
+	if (!off && !anew)
+		return;
+	bool const was = link(p) != LINK_DOWN, was_down = phy_down(p);
+	m_offer[p] = off ? 0 : offer(p);
+	if (was || link(p) != LINK_DOWN)
+		link_changed(p);
+	if (phy_switched && phy_down(p) != was_down)
+		phy_switched(p);
+}
+
+// What a PHY says of its link, in the registers that RTLPlayground reads for
+// port N show, state.port.N and LLDP. 0xa434 in MMD 31 has the link: Linux's
+// RTL_PHYSR (drivers/net/phy/realtek). Bit 2 is the link, bit 3 full duplex,
+// and bits 10:9 and 5:4 are the speed. Without a link the speed reads as none
+// of them: an RTL8221B, read under Linux, had 0x1600 then, and 0x12dc at 2.5G.
+// Its other bits (negotiation on, master, pause, crossover) aren't modelled and
+// read 0. What the other end offers is in 0x13 of MMD 7 (10M and 100M), 0xa414
+// of MMD 31 (1G) and 0x21 of MMD 7 (more), from 1G up only if the port offers
+// some of that, too, as in RTLPlayground's issue 667, and nothing without a
+// link, as in its issue 635. 0x13's upper bits (it was heard, and more pages
+// follow) are as in its issue 489. The other end offers no pause and no EEE.
+void rtl837x_system::phy_status(u8 p)
+{
+	u8 const mine = m_link[p] == LINK_DOWN ? 0 : m_offer[p], both = mine & m_other[p];
+	u8 const theirs = !both ? 0 : mine > UP_TO_100M ? m_other[p] : m_other[p] & UP_TO_100M;
+	auto const best = OFFERS[both ? std::bit_width(both) - 1 : 0];
+	m_core.set_phy(p, 31, 0xa434, both ? (best.speed & 0xc) << 7 | (best.speed & 3) << 4 | best.full << 3 | 0x0004 : 0x0600);
+	m_core.set_phy(p, 7, 0x13, both ? (m_other[p] > UP_TO_100M ? 0xd001 : 0x4001) | (theirs & 0x0f) << 5 : 0);
+	m_core.set_phy(p, 31, 0xa414, (theirs & 0x10) << 7);
+	m_core.set_phy(p, 7, 0x21, (theirs & 0x60) | (theirs & 0x80) << 4);
 }
 
 // Link registers (rtl837x_port.c, rtlplayground.c check_links()):
@@ -151,20 +210,30 @@ static u16 phy_status(int speed)
 // every LACP port (lacp_link_change()) once a second.
 void rtl837x_system::model_links()
 {
-	for (auto &p : m_board.ports)
+	for (auto &p : m_board.ports) {
 		m_copper |= 1u << p.phys;
+		m_10g |= u16(p.is_10g) << p.phys;
+	}
 	for (auto &c : m_board.sfp)
 		m_copper &= ~(1u << c.phys);
+	// Out of reset a PHY negotiates and offers all it can: 0, 0x10 and 0x20 of
+	// MMD 7 and 0xa400 as an RTL8372N's port had them that nobody had set
+	// (RTLPlayground's issue 635), 0x20 of a 10G PHY as an RTL8261BE has it
+	// (its commit dbcfccf), and 1G with them, though its register wasn't read.
 	for (u8 p = 0; p < 10; p++)
-		if (m_copper >> p & 1)
-			m_core.set_phy(p, 31, 0xa434, phy_status(link(p)));
-	m_core.phy_written = [this](u8 p, u8 mmd, u16 reg, u16 was) {
-		if (!(m_copper >> p & 1) || mmd != 31 || reg != 0xa610 || phy_off(p) == bool(was & 0x0800))
-			return;
-		if (m_link[p] != LINK_DOWN)
-			link_changed(p);
-		if (phy_switched)
-			phy_switched(p);
+		if (m_copper >> p & 1) {
+			m_other[p] = UP_TO[2];
+			m_core.set_phy(p, 7, 0x10, 0x15e1);
+			m_core.set_phy(p, 7, 0x20, m_10g >> p & 1 ? 0x7181 : 0x6081);
+			m_core.set_phy(p, 31, 0xa412, 0x0200);
+			m_core.set_phy(p, 31, 0xa400, 0x1140);
+			m_core.set_phy(p, 7, 0, 0x3000);
+			negotiate(p);
+			phy_status(p);
+		}
+	m_core.phy_written = [this](u8 p, u8 mmd, u16 reg) {
+		if ((m_copper >> p & 1) && (mmd == 7 ? reg == 0 : mmd == 31 && (reg == 0xa400 || reg == 0xa610)))
+			negotiate(p);
 	};
 	m_core.on_write(0x5f88, [this](u32 v) { return m_core.reg(0x5f88) & ~v; });
 	m_core.on_read(0x63e8, [this](u32 v) {
@@ -252,9 +321,22 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 {
 	if (phys_port >= 10 || m_link[phys_port] == speed)
 		return;
+	bool const was = link(phys_port) != LINK_DOWN;
 	m_link[phys_port] = speed;
-	if (!phy_off(phys_port))
+	if (speed != LINK_DOWN)
+		m_other[phys_port] = UP_TO[speed & 7] & (speed & HALF ? HALVES : 0xff);
+	if (was || link(phys_port) != LINK_DOWN)
 		link_changed(phys_port);
+}
+
+int rtl837x_system::link(unsigned p) const
+{
+	if (p >= 10 || m_link[p] == LINK_DOWN)
+		return LINK_DOWN;
+	if (!(m_copper >> p & 1))
+		return m_link[p] & 7;
+	u8 const both = m_offer[p] & m_other[p];
+	return both ? OFFERS[std::bit_width(both) - 1].speed : LINK_DOWN;
 }
 
 void rtl837x_system::link_changed(unsigned phys_port)
@@ -262,7 +344,7 @@ void rtl837x_system::link_changed(unsigned phys_port)
 	m_tables.flush(1u << phys_port, true);	// for another speed, too: the link goes in between
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
 	if (m_copper >> phys_port & 1)
-		m_core.set_phy(u8(phys_port), 31, 0xa434, phy_status(link(phys_port)));
+		phy_status(u8(phys_port));
 	model_los();
 	m_cpu.set_int0(true);		// the falling edge IT0 waits for; released after a slice
 	m_int0_pulse = true;

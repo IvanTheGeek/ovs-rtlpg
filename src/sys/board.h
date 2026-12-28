@@ -48,6 +48,7 @@ struct board_sfp {
 struct board_port {
 	unsigned phys;
 	std::string front;	// the label on the case
+	bool is_10g = false;	// a copper port whose PHY does 10G (an RTL8261BE), not 2.5G
 };
 
 // An RTL8238B PoE controller on bit-banged I2C (sys/rtl8238b.h)

@@ -50,17 +50,18 @@ public:
 
 	// Link state of a physical port (0-9): a speed code as REG_LINKS has it
 	// (0 10M, 1 100M, 2 1G, 4 10G, 5 2.5G, 6 5G), or LINK_DOWN. A change
-	// pulses INT0, the firmware's link interrupt. set_link() is the cable, or
-	// the port's peer. A copper port also needs its PHY on. The firmware
-	// switches one off with bit 11 of its register 0xa610 in MMD 31: for a
-	// port that is disabled (RTLPlayground's phy_set_speed()), for a second
-	// before a cable test, whose link goes and comes back by it (its commit
-	// 4050555), and all of them for a moment as it starts (rtl837x_init.c).
-	// phy_switched is told.
-	static constexpr int LINK_DOWN = -1;
+	// pulses INT0, the firmware's link interrupt. set_link() is the cable. Its
+	// speed is the best that the other end can do; that one offers the slower
+	// ones as well, 10M and 100M at full and half duplex, or with HALF added
+	// only at half, as a hub does. A copper port links at the best that both
+	// ends offer, and what it offers is the firmware's setting (negotiate()).
+	// phy_down(): the port itself keeps its link down, whatever the cable: its
+	// PHY is off, or it offers nothing that the other end has. phy_switched is
+	// told of a change.
+	static constexpr int LINK_DOWN = -1, HALF = 8;
 	void set_link(unsigned phys_port, int speed);
-	int link(unsigned phys_port) const { return phys_port < 10 && !phy_off(phys_port) ? m_link[phys_port] : LINK_DOWN; }
-	bool phy_off(unsigned phys_port) const { return (m_copper >> phys_port & 1) && (m_core.phy(u8(phys_port), 31, 0xa610) & 0x0800); }
+	int link(unsigned phys_port) const;
+	bool phy_down(unsigned phys_port) const { return (m_copper >> phys_port & 1) && !(m_offer[phys_port] & m_other[phys_port]); }
 	std::function<void(unsigned phys_port)> phy_switched;
 
 	// What drives a GPIO input pin (0-63) from outside; pins nobody drives
@@ -183,6 +184,13 @@ private:
 	u8 m_len[256] = {};
 	int m_link[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};	// the cables
 	u16 m_copper = 0;		// ports with a PHY: the board's, but for its SFP cages
+	u16 m_10g = 0;			// ... those whose PHY does 10G, not 2.5G
+	u16 m_negotiating = 0;		// ... those that are on, and negotiate
+	u8 m_offer[10] = {};		// what each offers since it last began to, and
+	u8 m_other[10] = {};		// what the cable's other end does: a bit each (OFFERS)
+	u8 offer(u8 phy) const;
+	void negotiate(u8 phy);
+	void phy_status(u8 phy);
 	void link_changed(unsigned phys_port);
 	bool m_int0_pulse = false;
 	bool m_window_off = false;		// bank window unmapped: the flash is busy

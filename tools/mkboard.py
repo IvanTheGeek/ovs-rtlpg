@@ -18,6 +18,8 @@ MACHINE_init.c instead.
   cage's detect and LOS pins and its I2C bus (I2CBUS(SDA, SCL)). Cages count
   from 1 in front panel order. Until 2026-12-01 is_sfp gave a port's cage, and
   sfp_port[cage - 1] its pins.
+- 10G copper ports: those with an EPHY_RTL8261BE in sds_settings[]. Until
+  2026-12-01 n_10g was how many there are, port 3 first and then 8.
 - Chips: an RTL8373 board gets the RTL8224 PHYs the firmware's RTL8373 path
   drives; a board whose init code loads an RTL8238B gets it, at PSE_ADDR on
   the GPIO pins the code bit-bangs.
@@ -96,6 +98,8 @@ def board(rtlpg, machine, flash=None):
         is_sfp = [0] * len(front)
         for slot, (_, hw, n) in enumerate(sorted(cages)):
             is_sfp[hw], sfp[slot] = slot + 1, members(c, f"sds_settings[{n}].sds_settings_t.sfp")
+    n_10g = int(field(c, "n_10g") or 0)
+    ten_g = [hw for n, hw in ((0, 3), (1, 8)) if n < n_10g or re.search(rf"\.sds_settings\[{n}\]\s*=\s*EPHY_RTL8261BE\b", c)]
     ports = []
     for hw, f in enumerate(front):
         if not f:
@@ -108,6 +112,8 @@ def board(rtlpg, machine, flash=None):
             p["sfp"] = {"slot": slot, "detect_gpio": pin(s.get("pin_detect", "GPIO_NA")),
                         "los_gpio": pin(s.get("pin_los", "GPIO_NA")),
                         "i2c": [pin(i2c.group(1)), pin(i2c.group(2))] if i2c else None, "module": None}
+        elif hw in ten_g:
+            p["speed"] = "10g"
         ports.append(p)
     ports.sort(key=lambda p: int(p["front"]))
 

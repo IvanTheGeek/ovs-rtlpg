@@ -13,7 +13,7 @@ from test_port_off import BOARD, CAGE, HERE, OFF, ON, P, Q, power
 from rtlsim_ctl import Sim
 
 DOWN = 0x0600			# RTLPlayground's "Down": not one of the speeds
-UP = {"10m": 0x000c, "100m": 0x001c, "1g": 0x002c, "2g5": 0x021c, "5g": 0x022c}
+UP = {"10m": 0x000c, "100m": 0x001c, "1g": 0x002c, "2g5": 0x021c}
 failures = 0
 
 
@@ -55,7 +55,7 @@ def main():
             write(power(OFF, P))
             expect(DOWN, "its PHY off: no link")
             write(power(ON, P))
-            expect(UP["5g"], "on again: as before")
+            expect(UP["2g5"], "on again: as before")
             sim.link(P, False)
             expect(DOWN, "its cable pulled: no link")
     print("test_status: " + ("ALL PASS" if not failures else f"{failures} FAILED"))

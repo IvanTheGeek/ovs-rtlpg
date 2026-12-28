@@ -74,7 +74,9 @@
 //       out of a port with a link (the --link ones, and link up): the CPU's,
 //       and the loop detection's probes (sys/rldp.h)
 //   link <port> up [<speed>] | down   ok (physical port 0-9; speed as --link, 1g):
-//       the cable; a port that the firmware has switched off has no link with one.
+//       the cable, and the best that its other end can do. A copper port links at
+//       what both ends offer (sys/system.h set_link()), so not at all if the
+//       firmware has switched it off, or set it to a speed the other end hasn't.
 //       The addresses learned on the port go when it loses its link or gets
 //       another speed
 //   checks                            ok <n>, then "<t> <kind> <text>": everything

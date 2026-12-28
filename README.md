@@ -147,7 +147,7 @@ bytes) answers on the cage's I2C bus. `tools/mksfp.py` writes one
 | `--image FW` | initial flash contents (or the whole of it, in memory) |
 | `--cycles N` | run N machine cycles, or `0` for no limit |
 | `--realtime`, `--no-realtime` | hold the firmware's clock to the wall clock while a peer is connected, or don't (on with `--nic` and `--ofp`) |
-| `--link P=SPEED` | plug a cable into physical port P (`10m` `100m` `1g` `2g5` `5g` `10g` `down`) |
+| `--link P=SPEED` | plug a cable into physical port P, whose other end does up to SPEED (`10m` `100m` `1g` `2g5` `5g` `10g`; `10m-half` `100m-half` only half duplex; `down`). A copper port links at the best that both ends offer, and the firmware sets what the port does |
 | `--nic PATH --nic-port N` | wire physical port N to the CPU over a socket |
 | `--nic-rx-ring BYTES` | how much the CPU port's receive ring holds (`--control`: 10240; else what the firmware programs) |
 | `--ofp PATH` | act as the OpenFlow controller of an OVS bridge on PATH |
@@ -266,7 +266,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/trunk`** does the same with a trunk group: a frame goes out of one of
   its ports, and never back into it.
 - **`tests/phy`** switches a port's PHY off and on: its link, its frames, and
-  the port on the OpenFlow switch; and reads what the PHY says of the link.
+  the port on the OpenFlow switch; reads what the PHY says of the link; and
+  sets the speed and duplex that a port offers to the other end.
 - **`tests/chip`** asks the chip as a firmware would, without one: the VLAN and
   address tables, the flash's commands, and where the CPU's frames go.
 - **`tests/multicast`** follows a stream to an IP multicast group in the table,

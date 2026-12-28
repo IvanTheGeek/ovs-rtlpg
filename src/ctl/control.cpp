@@ -140,11 +140,12 @@ int parse_speed(const std::string &s)
 {
 	static const std::pair<const char *, int> speeds[] = {
 		{"10m", 0}, {"100m", 1}, {"1g", 2}, {"10g", 4}, {"2g5", 5}, {"5g", 6},
+		{"10m-half", 0 | rtl837x_system::HALF}, {"100m-half", 1 | rtl837x_system::HALF},
 	};
 	for (auto &[n, v] : speeds)
 		if (!strcasecmp(s.c_str(), n))
 			return v;
-	throw ctl_error("bad speed (10m 100m 1g 2g5 5g 10g): " + s);
+	throw ctl_error("bad speed (10m 100m 1g 2g5 5g 10g 10m-half 100m-half): " + s);
 }
 
 class controller

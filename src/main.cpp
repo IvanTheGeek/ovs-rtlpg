@@ -18,7 +18,9 @@
 // stopped without a shutdown, loses no more than that. Without it the chip is
 // --image, in memory.
 //
-// --link PORT=SPEED (repeatable) plugs a cable into a physical port.
+// --link PORT=SPEED (repeatable) plugs a cable into a physical port. SPEED is
+// the best that its other end can do (sys/system.h set_link()): a copper port
+// links at what both ends offer.
 //
 // --nic PATH --nic-port N wires physical port N straight to the CPU port,
 // through a UNIX stream socket at PATH in QEMU -netdev stream framing (see
@@ -153,6 +155,7 @@ static bool parse_link(const char *s, unsigned *port, int *speed)
 {
 	static const std::pair<const char *, int> speeds[] = {
 		{"10m", 0}, {"100m", 1}, {"1g", 2}, {"10g", 4}, {"2g5", 5}, {"5g", 6}, {"down", rtl837x_system::LINK_DOWN},
+		{"10m-half", 0 | rtl837x_system::HALF}, {"100m-half", 1 | rtl837x_system::HALF},
 	};
 	const char *eq = strchr(s, '=');
 	if (!eq)
@@ -231,7 +234,7 @@ int main(int argc, char **argv)
 			unsigned p;
 			int sp;
 			if (!parse_link(argv[++i], &p, &sp)) {
-				fprintf(stderr, "rtlsim: --link PORT=10m|100m|1g|2g5|5g|10g|down (physical port 0-9)\n");
+				fprintf(stderr, "rtlsim: --link PORT=10m|100m|1g|2g5|5g|10g|10m-half|100m-half|down (physical port 0-9)\n");
 				return 1;
 			}
 			links.emplace_back(p, sp);
@@ -496,10 +499,11 @@ int main(int argc, char **argv)
 		there = 1u << nic_port;
 		peers();
 	}
-	// A port that the firmware switches off is down for its peer, too.
+	// A port that the firmware switches off is down for its peer, too, and so is
+	// one that it sets to a speed that the peer doesn't have.
 	sys.phy_switched = [&](unsigned p) {
 		if (ofp && int(p) != nic_port)
-			ofp->port_off(p, sys.phy_off(p));
+			ofp->port_off(p, sys.phy_down(p));
 		peers();
 	};
 	if (ofp) {
