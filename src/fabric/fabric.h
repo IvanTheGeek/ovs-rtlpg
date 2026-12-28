@@ -7,14 +7,16 @@
 //   reads does, and hands the set to the controller, which installs the
 //   difference.
 // - A packet-in from the learn table is a frame from an unknown source: its
-//   (VID, MAC) is learned on its ingress port. Any other packet-in is for the
-//   CPU port's NIC.
+//   (VID, MAC) is learned on its ingress port, once that has a link. Any other
+//   packet-in is for the CPU port's NIC.
 // - A learned entry's flow that idles out ages the entry out. Neither
 //   recompiles by itself: update(), after each poll, does it once for all.
 // - The RLDP engine (loop detection: sys/rldp.h), its probes sent by
 //   packet-out, so a port the firmware blocked still sends them.
 #ifndef RTLSIM_FABRIC_H
 #define RTLSIM_FABRIC_H
+
+#include <chrono>
 
 #include "fabric/compiler.h"
 #include "net/openflow.h"
@@ -26,12 +28,25 @@ class fabric
 public:
 	fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg = {});
 	void update();		// recompile if anything changed
-	void tick() { m_rldp.trace = trace; m_rldp.tick(); }	// the RLDP engine, from the main loop
+	void tick();		// from the main loop: the RLDP engine, and what came in before its link
 	bool trace = false;
 	u64 learned = 0, aged = 0, compiles = 0;
 
 private:
 	std::vector<u32> inputs() const;
+
+	// A frame from an unknown source on a port without a link. OVS tells of a
+	// link after the first frame that it brings, 1 ms or up to 16 on a busy
+	// machine, so the address is learned once it does. Or the link just went,
+	// and OVS still had the frame: then no link comes, and it is forgotten.
+	struct early {
+		std::chrono::steady_clock::time_point at;
+		unsigned port;
+		u16 vid;
+		u8 mac[6];
+	};
+	void learn(const early &e);
+	std::vector<early> m_early;
 
 	rtl837x_system &m_sys;
 	of_controller &m_of;

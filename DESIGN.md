@@ -172,7 +172,8 @@ the chip's own L2 table, as the hardware would, and the next compile gives
 it its flows, one compile for all that a poll brought. The learn flow's
 `idle_timeout` is the ageing time, and its FLOW_REMOVED ages the entry out;
 one for a flow installed before OVS connected anew doesn't (each installation
-has a cookie of its own). So the firmware's `l2` command, which reads
+has a cookie of its own). A port that loses its link takes the entries learned
+on it along, as on the chip. So the firmware's `l2` command, which reads
 the L2 table through `TBL_CTRL`, shows exactly what OVS forwards by, with no
 conversion from flow dumps. The cost is the first frame of every new source
 going through the controller. The CPU's own frames get the same lookup in

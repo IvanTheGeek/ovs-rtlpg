@@ -69,6 +69,11 @@ public:
 	bool learn(const u8 mac[6], u16 vid, unsigned port);
 	// Ageing: drops the dynamic entry if it still says `port`.
 	bool age_out(const u8 mac[6], u16 vid, unsigned port);
+	// Drops the entries of the ports in mask: when the firmware flushes them,
+	// and when a port loses its link, the learned ones. That a chip does the
+	// latter by itself was seen on an RTL8373, whose count of a port's
+	// addresses went to 0 as the port went down (RTLPlayground, 706dea6).
+	void flush(u16 mask, bool dynamic_only);
 	// Bumped by every change to the VLAN or L2 table.
 	u64 version = 0;
 	// A table command that takes time (control mode's reg busy 5cac 1 <n>):

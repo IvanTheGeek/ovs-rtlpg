@@ -116,7 +116,7 @@ def main():
             check(got == [3, 4, 5, A, 8], f"the CPU's broadcast: out of port {A}, not {B} {got}")
             got = cpu_sends(1 << A | 1 << B)
             check(got == [A, B], f"the CPU's frame for ports {A} and {B}: out of both {got}")
-            for r in KNOWN:
+            for r in (*KNOWN[:2], (KNOWN[2][0], 1 << 16 | KNOWN[2][1]), KNOWN[3]):		# static: it stays when port A's link goes
                 reg(*r)
             got = cpu_sends(to=MAC)
             check(got == [A], f"the CPU's frame to an address known on port {A}: out of it {got}")

@@ -259,6 +259,7 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 
 void rtl837x_system::link_changed(unsigned phys_port)
 {
+	m_tables.flush(1u << phys_port, true);	// for another speed, too: the link goes in between
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
 	if (m_copper >> phys_port & 1)
 		m_core.set_phy(u8(phys_port), 31, 0xa434, phy_status(link(phys_port)));

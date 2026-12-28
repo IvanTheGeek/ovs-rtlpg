@@ -19,7 +19,7 @@ or someone deleted it. Then its next frame has it learned again.
 import argparse, os, socket, struct, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-HELLO, ECHO_REQUEST, ECHO_REPLY, PACKET_IN, FLOW_REMOVED, FLOW_MOD = 0, 2, 3, 10, 11, 14
+HELLO, ECHO_REQUEST, ECHO_REPLY, PACKET_IN, FLOW_REMOVED, PORT_STATUS, FLOW_MOD = 0, 2, 3, 10, 11, 12, 14
 ADD = 0						# a FLOW_MOD's command; the others here delete
 IDLE_TIMEOUT, DELETE = 0, 2			# a FLOW_REMOVED's reason
 IN_PORT = 0x80000004				# its OXM header
@@ -44,6 +44,8 @@ class Switch:
         self.sock.settimeout(10)
         self.sock.connect(path)
         self.send(HELLO)
+        for p in P, Q:		# they have a link: rtlsim learns nothing from a port without one
+            self.send(PORT_STATUS, struct.pack("!B7xI60x", 2, p))
 
     @staticmethod
     def message(kind, body=b""):
