@@ -104,7 +104,7 @@ on our core, and compare with ucsim on the same binaries.
 | 0x80, 0x9a-0x9e, 0xa9-0xaf, 0xb1/0xb2, 0xbc | flash controller | SPI-NOR model over a file (`src/sys/flash_dev.h`, MIT; written for RTLPlayground's host tests and kept here): erase granularity, page-program wrap, chip-size wrap, JEDEC ID from the board JSON |
 | 0xa0-0xa7 | switch register handshake | `EXEC_GO` 1/3 = reg read/write (16-bit addr, 32-bit data) → register file; `EXEC_STATUS` reads 0 at once |
 | 0x93/0x94 + EXEC 5/7 | SerDes | register store; link state from the PHY model |
-| 0xc2-0xc5 + EXEC 9/11 | SMI / MDIO | register store for each PHY; a copper port whose PHY is switched off (MMD 31 0xa610 bit 11) has no link, and its status register (0xa434) has the link's speed and duplex |
+| 0xc2-0xc5 + EXEC 9/11 | SMI / MDIO | register store for each PHY; a copper port links at the best that its PHY and the cable's other end offer, not at all while the PHY is off, and the PHY's registers have the link's speed and duplex and the other end's offer (`sys/system.cpp` `negotiate()`) |
 | 0xb3-0xb7 | NIC ring | CPU-port frames in and out (see Layer 3) |
 | others | — | stored, and logged once as "unmodelled" |
 
@@ -272,7 +272,8 @@ through the OVSDB IDL.
 
 Link up/down: `ovs-ofctl mod-port … up|down` or the peer's carrier → the PHY
 model → the firmware's link interrupt/poll. And the other way: when the
-firmware switches a port off, rtlsim takes it down on the bridge (PORT_MOD), so
+firmware switches a port off, or sets it to a speed that the peer doesn't have
+(`--link`, else up to 1G), rtlsim takes it down on the bridge (PORT_MOD), so
 that its peer loses the link, and up again later. It leaves a port alone that
 was down before, a pulled cable. One pulled at the bridge's end while the port
 is off comes back with it.
@@ -339,7 +340,8 @@ an RTL8238B where the init code loads one). The source doesn't give the
 flash size, so a table in the tool does (2M assumed otherwise). The UUID and
 lot come from the machine name, so boards don't share a MAC. `boards/` has a
 draft for each machine. rtlsim reads `chip`, `revision`, `uuid`, `lot`,
-`flash`, and `ports` with `phys`, `front` and `sfp`; `chips` waits for the
+`flash`, and `ports` with `phys`, `front`, `sfp` and `speed` (`10g` for a
+copper port with a 10G PHY; the others do 2.5G); `chips` waits for the
 RTL8224 and RTL8238B models. The bench board (`swgt024_v2_0_unmanaged`) is
 also built in. `--sfp SLOT=EEPROM.bin` inserts a
 module (`tools/mksfp.py` writes one). `i2c_devices`

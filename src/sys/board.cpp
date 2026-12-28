@@ -90,7 +90,10 @@ board load_board(const std::string &path)
 		long const phys = p["phys"].num(-1);
 		if (phys < 0 || phys > 9)
 			throw std::runtime_error(path + ": a port needs \"phys\" 0-9");
-		b.ports.push_back({unsigned(phys), p["front"].s.empty() ? std::to_string(phys) : p["front"].s});
+		std::string const &speed = p["speed"].s;
+		if (!speed.empty() && speed != "2g5" && speed != "10g")
+			throw std::runtime_error(path + ": port " + std::to_string(phys) + "'s \"speed\" is \"2g5\" or \"10g\"");
+		b.ports.push_back({unsigned(phys), p["front"].s.empty() ? std::to_string(phys) : p["front"].s, speed == "10g"});
 		const json &s = p["sfp"];
 		if (s.is_null())
 			continue;

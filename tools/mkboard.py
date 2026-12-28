@@ -12,7 +12,8 @@ cages' wiring, and the chips beside the switch chip.
 - Ports: log_to_phys_port maps a hardware port (the index) to its front
   panel number (the value, as the CLI and web UI print it; 0: none).
   is_sfp gives a port's cage, 1-based, and sfp_port[cage - 1] its detect and
-  LOS pins and its I2C bus (I2CBUS(SDA, SCL)).
+  LOS pins and its I2C bus (I2CBUS(SDA, SCL)). n_10g is how many copper ports
+  do 10G, hardware port 3 first and then 8 (phy_set_speed()).
 - Chips: an RTL8373 board gets the RTL8224 PHYs the firmware's RTL8373 path
   drives; a board whose init code loads an RTL8238B gets it, at PSE_ADDR on
   the GPIO pins the code bit-bangs.
@@ -73,7 +74,7 @@ def board(rtlpg, machine, flash=None):
     sfp = {}
     for m in re.finditer(r"\.sfp_port\[(\d)\]\.(\w+)\s*=\s*([^,\n(]+(?:\([^)]*\))?)\s*,", c):
         sfp.setdefault(int(m.group(1)), {})[m.group(2)] = m.group(3)
-    ports = []
+    ports, n_10g = [], int(field(c, "n_10g") or 0)
     for hw, f in enumerate(front):
         if not f:
             continue
@@ -85,6 +86,8 @@ def board(rtlpg, machine, flash=None):
             p["sfp"] = {"slot": slot, "detect_gpio": pin(s.get("pin_detect", "GPIO_NA")),
                         "los_gpio": pin(s.get("pin_los", "GPIO_NA")),
                         "i2c": [pin(i2c.group(1)), pin(i2c.group(2))] if i2c else None, "module": None}
+        elif hw in (3, 8)[:n_10g]:
+            p["speed"] = "10g"
         ports.append(p)
     ports.sort(key=lambda p: int(p["front"]))
 

@@ -135,7 +135,7 @@ bytes) answers on the cage's I2C bus. `tools/mksfp.py` writes one
 | `--board FILE` | the board (above) |
 | `--image FW` | initial flash contents (or the whole of it, in memory) |
 | `--cycles N` | run N machine cycles, or `0` for no limit |
-| `--link P=SPEED` | plug a cable into physical port P (`10m` `100m` `1g` `2g5` `5g` `10g` `down`) |
+| `--link P=SPEED` | plug a cable into physical port P, whose other end does up to SPEED (`10m` `100m` `1g` `2g5` `5g` `10g`; `10m-half` `100m-half` only half duplex; `down`). A copper port links at the best that both ends offer, and the firmware sets what the port does |
 | `--nic PATH --nic-port N` | wire physical port N to the CPU over a socket |
 | `--ofp PATH` | act as the OpenFlow controller of an OVS bridge on PATH |
 | `--sfp SLOT=FILE` | a module in an SFP cage |
@@ -223,7 +223,8 @@ beside this checkout. They use this repository's simulator and libraries
   (`test_control.py`) and the early-reset hang model (`test_early_reset.py`).
 - **`tests/flash`** is the flash model's own test, on the host.
 - **`tests/phy`** switches a port's PHY off and on: its link, its frames, and
-  the port on the OpenFlow switch; and reads what the PHY says of the link.
+  the port on the OpenFlow switch; reads what the PHY says of the link; and
+  sets the speed and duplex that a port offers to the other end.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 

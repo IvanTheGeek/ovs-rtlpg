@@ -52,8 +52,8 @@ public:
 	// (the register stays "unmodelled" if nothing else models it).
 	std::function<void(u16 addr, u32 v)> written;
 	// The same for PHY registers: once for each PHY that a write reaches,
-	// after it, with what the register held before.
-	std::function<void(u8 phy, u8 mmd, u16 reg, u16 was)> phy_written;
+	// after it.
+	std::function<void(u8 phy, u8 mmd, u16 reg)> phy_written;
 	// Bits held set (control mode's reg hold / phy hold, to force a poll's
 	// timeout): a firmware read of the register returns what it holds |
 	// the mask; writes are stored as usual. Not seen by the models' own

@@ -16,7 +16,7 @@
     {"phys": 5, "front": "2"},
     {"phys": 6, "front": "3"},
     {"phys": 7, "front": "4"},
-    {"phys": 3, "front": "5"},
-    {"phys": 8, "front": "6"}
+    {"phys": 3, "front": "5", "speed": "10g"},
+    {"phys": 8, "front": "6", "speed": "10g"}
   ]
 }
