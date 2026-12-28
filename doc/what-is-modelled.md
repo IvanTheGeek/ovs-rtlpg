@@ -19,6 +19,7 @@ logged ("unmodelled").
 |---|---|---|
 | The 8051, at 31.25 M machine cycles a second | MAME's core; `tests/isa` compares its results with the host's | Register accesses, the packet DMA and flash reads take no time, so a real switch is somewhat slower |
 | Its three timers and its interrupts, asleep and awake (`tests/cpu`) | an 8052's manual, and the DS80C320's for the extra interrupts; measured on an RTL8373: the 200 Hz tick's rate, and that nothing in the chip raises the extra ones | Of a waiting extra interrupt with a high priority and a standard one with a low one, the standard one's handler begins first |
+| The serial port: what is typed comes in at the speed that the firmware sets | the 8051's manual | Without `--control`, what the firmware prints takes no time, and a character that it hasn't read yet waits, where a chip loses the next one |
 | Code banks | from the firmware (its image builder and loader) | The bank stack at SFR 0xbb: assumed |
 | The flash chip: erase, program, page wrap, ids, a power cut at any step | its datasheet | |
 | Flash times, with `--flash-timing` or `--control` | datasheet, and writes measured on an RTL8373 (`src/sys/flashctl.h`) | Without either option everything is at once |
@@ -36,6 +37,7 @@ logged ("unmodelled").
 | BPDUs, LACP, LLDP: passed on, kept for the CPU, or dropped | measured, RTL8373 (`src/sys/rma.h`) | Whether a trapped frame's source is learned (not here) |
 | Link aggregation, static and LACP: a group's ports are one link | from the firmware's documents, with real switches (`src/sys/trunk.h`) | The hash that picks the port, so which cable a conversation takes, and the firmware's setting for it; whether the addresses learned on a port stay when its link goes and the group has others (here they go) |
 | IGMP snooping and IPv4 multicast | measured, RTL8372 and RTL8373 ([igmp-multicast.md](igmp-multicast.md)) | The flood mask for unknown groups, the chip's router ports; IGMPv3 on a switch |
+| Rate limits of a port, in and out, and storm control, with `--ofp`: what is over the rate is dropped | the registers and which frames count from the firmware and its documents; the rates, a storm's burst and the storm limit's kinds measured by RTLPlayground's users on real switches (`src/fabric/limits.h`) | Pause frames, by which a port set to flow control slows the other end down: it drops, too. A frame's check sequence isn't counted, so up to 7 % more gets through. How much a port's own limit lets through at once: here what it takes in 250 ms, at least 64 KB. A storm's burst is 10 ms at the rate or more. The CPU's own frames always go out. Whether the source of a frame that is over the limit is learned |
 | Loop detection | the probe and the registers measured, RTL8373 (`src/sys/rldp.h`) | |
 | A port's counters: its frames and bytes, with `--ofp` and `--nic`, from 0 after a chip reset | measured, RTL8372 (`src/sys/tables.h`) | Which frames were unicast, multicast or broadcast, how long they were, errors and drops: all of these read 0 |
 | The CPU's port: ring, CPU tag, DMA, interrupt | from the firmware's driver (`src/sys/nic.h`) | How much the ring holds, the reason in the CPU tag (0 here), whether the chip fills in UDP checksums |
@@ -55,7 +57,9 @@ logged ("unmodelled").
 The firmware takes them, shows them and writes the chip's registers, and
 frames go on as if they weren't there:
 
-- **Mirroring, storm control, rate limits, the longest frame, EEE.**
+- **Mirroring, the longest frame, EEE.**
+- **Rate limits and storm control with `--nic` or `--control`:** there is no Open
+  vSwitch to hold them.
 - **How fast a link is:** a port's speed and duplex setting changes the link, and
   what the firmware shows, but frames pass at full speed, and in both directions
   at once, whatever the link says.
