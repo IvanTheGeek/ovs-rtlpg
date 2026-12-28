@@ -5,9 +5,10 @@
 //   (sfr_read/sfr_write).
 // - movx @Ri takes its page from MPAGE (0x92), not P2.
 // - The UART works on whole bytes: a write to SBUF goes to uart_tx and sets TI,
-//   uart_rx() puts a byte in SBUF and sets RI. With uart_timing (the control
-//   socket) it takes its time instead: TI sets a character time after the
-//   write, and bytes queued with uart_rx_queue() arrive one a character time.
+//   uart_rx() puts a byte in SBUF and sets RI, no more than one a character
+//   time. With uart_timing (the control socket) it takes its time both ways: TI
+//   sets a character time after the write, and bytes queued with
+//   uart_rx_queue() arrive one a character time.
 // - DS80C320-style extended interrupts: enables EIE (0xe8), priorities EIP
 //   (0xf8), flags IE2..IE5 in EXIF (0x91) bits 4..7, which software clears;
 //   vectors 0x43, 0x4b, 0x53, 0x5b.
@@ -35,7 +36,9 @@ public:
 	std::function<void(u8, u8)> sfr_write;
 	std::function<void(u8)> uart_tx;
 
-	// Feed a received byte; false while the previous one is still unread (RI set).
+	// Feed a received byte; false while the previous one is still unread (RI
+	// set), or came less than a character time ago: a firmware that puts them
+	// into a buffer has as long to empty it as the serial line gives it.
 	bool uart_rx(u8 c);
 
 	// The UART at its baud rate. A character is 10 bit-times (start, 8 data,
@@ -123,7 +126,7 @@ private:
 	bool m_tx_busy = false;
 	u64 m_tx_done = 0;			// cycles_total when TI sets
 	std::deque<std::pair<u64, u8>> m_rxq;	// bytes on the wire, by arrival
-	u64 m_rx_last = 0;			// when the last queued byte arrives
+	u64 m_rx_last = 0;			// when the last byte came, or a queued one comes
 };
 
 #endif
