@@ -128,7 +128,8 @@ traced. Registers that need behaviour get a handler:
   hands over in one piece, up to 64 KB, is one frame. A chip reset clears
   the counters.
 - **Reset** (`REG_RESET`, chip reset): resets the CPU; flash and the PHY state persist.
-- **Random number** (`RAND_NUM*`), the seconds counter.
+- **Random number** (`RAND_NUM*`): 48 bits, new ones when bit 3 of `RLDP_RLPP`
+  asks for them. The seconds counter.
 
 **Boot-time state:** a register reads 0 until it is written, but for the few
 whose reset value is known from silicon (`seed_chip()`, `src/sys/system.cpp`).

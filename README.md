@@ -232,7 +232,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, the port counters, loop detection, BPDUs, LACP and LLDP, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, the port counters, loop detection, BPDUs, LACP and LLDP, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, its random number, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -272,7 +272,8 @@ beside this checkout. They use this repository's simulator and libraries
   the port on the OpenFlow switch; reads what the PHY says of the link; and
   sets the speed and duplex that a port offers to the other end.
 - **`tests/chip`** asks the chip as a firmware would, without one: the VLAN and
-  address tables, the flash's commands, and where the CPU's frames go.
+  address tables, the flash's commands, its random number, and where the CPU's
+  frames go.
 - **`tests/multicast`** follows a stream to an IP multicast group in the table,
   one that isn't, and one with an entry for a single sender.
 - **`tests/cpu`** has small programs for the 8051: its timers, asleep and
