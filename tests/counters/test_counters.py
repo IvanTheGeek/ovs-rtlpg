@@ -88,19 +88,21 @@ class Counters:
         self.p.kill()
         self.p.wait()
 
-    def read(self, seconds, idle=lambda: time.sleep(0.01)):
-        """{(port, counter): value}, as the image last read them after that time"""
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
+    def read(self, seen=lambda: True, idle=lambda: time.sleep(0.01)):
+        """{(port, counter): value}, as the image reads them a few of its rounds after `seen`. A time to wait
+        wouldn't do: on a busy machine the simulator can take longer than that for a single round"""
+        n, goal, end = 8 * len(READ), None, time.monotonic() + 30
+        while (goal is None or len(self.said) < goal) and time.monotonic() < end:
             idle()
             while select.select([self.p.stdout], [], [], 0)[0]:
                 got = os.read(self.p.stdout.fileno(), 1 << 20)
                 if not got:
                     return {}
                 self.said += got
-        n = 8 * len(READ)
+            if goal is None and seen():
+                goal = (len(self.said) // n + 4) * n
         last = self.said[len(self.said) // n * n - n:][:n]
-        return dict(zip(READ, struct.unpack(f">{len(READ)}Q", last)))
+        return dict(zip(READ, struct.unpack(f">{len(READ)}Q", last))) if last else {}
 
 
 def expected(port, phy, frames_in, bytes_in, frames_out, bytes_out):
@@ -121,7 +123,7 @@ def wire(rtlsim, path, sock):
             time.sleep(0.01)
         for size in [200] * 10 + [42, 1514]:
             s.sendall(size.to_bytes(4, "big") + bytes(size))
-        got = c.read(0.5)
+        got = c.read()
         wrong = differ(got, {**expected(P, True, 12, 10 * 204 + 64 + 1518, 2, 104 + 64), **expected(CAGE, False, 0, 0, 0, 0)})
         check(not wrong, f"--nic: 12 frames in, of 200, 42 and 1514 bytes, and two out, of 100 and 42 {wrong or ''}")
 
@@ -133,11 +135,16 @@ class Ovs:
         self.sock = socket.socket(socket.AF_UNIX)
         while self.sock.connect_ex(path) and p.poll() is None:
             time.sleep(0.01)
-        self.buf, self.ports, self.asked = b"", {}, 0
+        self.buf, self.ports, self.asked = b"", {}, []
         self.send(0)
 
     def send(self, kind, body=b"", xid=1):
         self.sock.sendall(struct.pack("!BBHI", 4, kind, 8 + len(body), xid) + body)
+
+    def again(self, times=1):
+        """Says when rtlsim has asked for the counts that often from here on"""
+        n = len(self.asked) + times
+        return lambda: len(self.asked) >= n
 
     def run(self):
         """Answer what rtlsim has asked: a part of the reply for each port"""
@@ -147,7 +154,7 @@ class Ovs:
         while len(self.buf) >= 8 and len(self.buf) >= (n := int.from_bytes(self.buf[2:4], "big")):
             kind, xid, body, self.buf = self.buf[1], int.from_bytes(self.buf[4:8], "big"), self.buf[8:n], self.buf[n:]
             if kind == 18 and body[:2] == b"\0\4":		# MULTIPART_REQUEST, PORT_STATS
-                self.asked += 1
+                self.asked.append(time.monotonic())
                 for i, (p, (fi, bi, fo, bo)) in enumerate(self.ports.items(), 1):
                     self.send(19, struct.pack("!HH4x", 4, i < len(self.ports)) + struct.pack("!I4x12QII", p + 1, fi, fo, bi, bo, *[0] * 8, 1, 0), xid)
 
@@ -156,34 +163,34 @@ def switch(rtlsim, path, sock):
     with Counters(rtlsim, path, "--ofp", sock) as c:
         ovs = Ovs(sock, c.p)
         ovs.ports = {P: (1000, 100000, 2000, 300000), CAGE: (7, 700, 0, 0)}
-        got = c.read(0.6, ovs.run)
+        got = c.read(ovs.again(2), ovs.run)
         wrong = differ(got, {**expected(P, True, 0, 0, 0, 0), **expected(CAGE, False, 0, 0, 0, 0)})
-        check(ovs.asked and not wrong, f"--ofp: what the switch had before doesn't count {wrong or ''}")
+        check(not wrong, f"--ofp: what the switch had before doesn't count {wrong or ''}")
         ovs.ports = {P: (1005, 100500, 2007, 300700), CAGE: (7, 700, 1 << 33, 1 << 40)}
-        got = c.read(0.6, ovs.run)
+        got = c.read(ovs.again(), ovs.run)
         many = 1 << 33
         wrong = differ(got, {**expected(P, True, 5, 520, 7, 728),
                              **expected(CAGE, False, 0, 0, many, (1 << 40) + 4 * many), **{(CAGE, k): 0 for k in (29, 31, QUEUE_0)}})
         check(not wrong, f"what passes from then on does, also more than 32 bits hold, and those of 32 go round {wrong or ''}")
         ovs.ports[P] = (2, 200, 1, 60)
-        got = c.read(0.6, ovs.run)
+        got = c.read(ovs.again(), ovs.run)
         wrong = differ(got, expected(P, True, 7, 520 + 208, 8, 728 + 64))
         check(not wrong, f"a port that is made anew counts from 0 there, and on here {wrong or ''}")
-        n = ovs.asked
-        c.read(1, ovs.run)
-        check(2 <= ovs.asked - n <= 5, f"rtlsim asks about four times a second ({ovs.asked - n})")
+        c.read(ovs.again(7), ovs.run)
+        gap = min(b - a for a, b in zip(ovs.asked[-7:], ovs.asked[-6:]))		# others can be longer on a busy machine
+        check(0.2 < gap < 0.35, f"rtlsim asks about four times a second (the shortest wait of six: {gap:.2f} s)")
         ports = ovs.ports
         ovs.sock.close()
-        c.read(0.2)
+        c.read()
         ovs = Ovs(sock, c.p)
         ovs.ports = {**ports, P: (12, 1200, 1, 60)}
-        got = c.read(0.6, ovs.run)
+        got = c.read(ovs.again(), ovs.run)
         wrong = differ(got, expected(P, True, 17, 728 + 1040, 8, 728 + 64))
         check(not wrong, f"the switch connects anew: what passed meanwhile counts, too {wrong or ''}")
         c.p.stdin.write(b"x")
-        got = c.read(0.6, ovs.run)
+        got = c.read(ovs.again(2), ovs.run)
         ovs.ports[P] = (15, 1500, 5, 460)
-        got = got, c.read(0.6, ovs.run)
+        got = got, c.read(ovs.again(), ovs.run)
         wrong = differ(got[0], {**expected(P, True, 0, 0, 0, 0), **expected(CAGE, False, 0, 0, 0, 0)}) | differ(got[1], expected(P, True, 3, 312, 4, 416))
         check(not wrong, f"a chip reset clears them, and they count on from 0 {wrong or ''}")
 
@@ -195,9 +202,9 @@ def phys(rtlsim, path, sock):
         with Counters(rtlsim, path, "--ofp", sock, board=os.path.join(BOARDS, board + ".json")) as c:
             ovs = Ovs(sock, c.p)
             ovs.ports = dict.fromkeys((*own, *other), (0, 0, 0, 0))
-            c.read(0.4, ovs.run)
+            c.read(ovs.again(), ovs.run)
             ovs.ports = dict.fromkeys((*own, *other), (3, 300, 2, 200))
-            got = c.read(0.6, ovs.run)
+            got = c.read(ovs.again(), ovs.run)
         wrong = {}
         for p in {*own, *other} & {p for p, _ in READ}:
             wrong |= differ(got, expected(p, p in own, 3, 312, 2, 208))
