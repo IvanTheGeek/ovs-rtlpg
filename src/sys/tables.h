@@ -64,6 +64,11 @@ public:
 	}
 	// The port a unicast MAC is at in a VLAN, or -1.
 	int lookup(const u8 mac[6], u16 vid) const;
+	// How many addresses the chip has learned on the ports in mask. It shows
+	// that for each port (0x53ac + 4 * port) and for all (0x537c). On an RTL8373
+	// a port's count was the L2 table's, without the static ones, and they added
+	// up to that of all (RTLPlayground, pull request 565).
+	u32 learned(u16 mask) const;
 	// Hardware learning: a dynamic entry for the source of a frame from
 	// `port`, unless a static one has the MAC. False if nothing changed.
 	bool learn(const u8 mac[6], u16 vid, unsigned port);

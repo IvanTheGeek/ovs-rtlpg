@@ -175,7 +175,8 @@ one for a flow installed before OVS connected anew doesn't (each installation
 has a cookie of its own). A port that loses its link takes the entries learned
 on it along, as on the chip. So the firmware's `l2` command, which reads
 the L2 table through `TBL_CTRL`, shows exactly what OVS forwards by, with no
-conversion from flow dumps. The cost is the first frame of every new source
+conversion from flow dumps. The chip's count of each port's learned addresses
+is taken from that table, too. The cost is the first frame of every new source
 going through the controller. The CPU's own frames get the same lookup in
 the NIC model, against the same tables.
 

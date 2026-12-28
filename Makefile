@@ -78,6 +78,7 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	python3 tests/phy/test_status.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/chip/test_tables.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/chip/test_link_down.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/chip/test_learned.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/chip/test_flash.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/chip/test_cpu_frames.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/multicast/test_multicast.py --rtlsim $(BUILD)/rtlsim
