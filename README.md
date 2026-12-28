@@ -24,7 +24,8 @@ whole thing behaves as a real managed switch with an IP. See
   set, so OVS forwards exactly as the firmware configured the chip — VLANs,
   PVIDs, accepted frame types, the ingress filter, isolation, L2 learning and
   ageing, STP's port states, link aggregation, rate limits and storm control,
-  and what the chip keeps for its CPU or drops (IGMP, BPDUs, LACP, LLDP).
+  port mirroring, and what the chip keeps for its CPU or drops (IGMP, BPDUs,
+  LACP, LLDP).
 
 Not modelled: analog PHY/SerDes behaviour, line-rate throughput or latency,
 the exact L2 hash/capacity, and the boot ROM. A chip reset reloads the code
@@ -36,7 +37,7 @@ the bench, with the end of RTLPlayground's switch init as a proxy trigger
 it off). Nothing hangs without `--switch-init REG:MASK`, the register write
 that ends the switch init: RTLPlayground's is `632c:1f0000`.
 Registers nobody has modelled are plain storage, and the first access to each
-is logged (`unmodelled reg ...`). Mirroring's are among them.
+is logged (`unmodelled reg ...`).
 [doc/what-is-modelled.md](doc/what-is-modelled.md) has every part, with how
 sure it is: measured on a switch, taken from the firmware, or assumed.
 
@@ -231,7 +232,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, the port counters, loop detection, BPDUs, LACP and LLDP, link aggregation, rate limits and storm control, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, the port counters, loop detection, BPDUs, LACP and LLDP, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -278,6 +279,8 @@ beside this checkout. They use this repository's simulator and libraries
   awake, what else ends a sleep, and the extra interrupts 2 to 5.
 - **`tests/limits`** checks the meters that rate limits and storm control
   become, which frames pass which of them, and how they reach OVS.
+- **`tests/mirror`** has what a real switch copied to its mirror port of 132
+  frames, and checks that rtlsim does the same.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 - **`tests/boards`** has `tools/mkboard.py` draft one board from each form

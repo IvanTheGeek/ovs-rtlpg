@@ -1,10 +1,9 @@
 # rtlsim — an RTL837x switch, simulated as an Open vSwitch bridge
 
-Status: phases 1-4 built, and of phase 5 (Fabric II) STP's port states, the
-traps, IGMP snooping, loop detection, link aggregation, rate limits and storm
-control. The switch runs as an OVS bridge whose flows are compiled from the
-chip's state. The CPU port's NIC and the firmware's TCP/IP, the web UI, SFP
-modules and firmware updates all work. Still to do: mirroring. See README.md.
+Status: phases 1-5 built, but for most of the chip's counters. The switch runs
+as an OVS bridge whose flows are compiled from the chip's state. The CPU port's
+NIC and the firmware's TCP/IP, the web UI, SFP modules and firmware updates all
+work. See README.md.
 Where this page describes something that isn't built, it says so.
 
 ## Goal
@@ -200,11 +199,22 @@ the others, so there each output has a `clone` to itself, with the meter in it;
 and of a trunk group, `bundle_load` picks the port first. The CPU's own frames
 pass no meter.
 
-Still to do: mirroring, per-port learning off, the learning port state (it
-learns nothing here), the egress tag mode (`VLAN_PORT_EGR_TAG`), and the
-firmware's static entries for 01:80:c2:00:00:00. Unknowns: the ageing time
-register (300 s, `--ageing S` for tests), and whether a full L2 table floods
-(it does here).
+**A mirror port's copy goes out last** (`src/sys/mirror.h`, which has the rule as
+it was measured on a switch, and what is assumed). A flow in table 0 has the
+frame go through all the others first, by a `resubmit`, and then look into table
+9. There the copy goes out, if one is wanted and the mirror port hasn't had the
+frame. Two bits in metadata say so. They are set where a frame leaves by the
+mirror port, or by one whose sent frames are copied: there `bundle_load` picks
+the port even if it is the only one, since it never picks one without a link,
+and table 8 has the marks and the output. Register 1 has the VLAN tag for the
+copy, as the frame came in or as it leaves by the copied port. Open vSwitch has
+mirrors of its own, but no OpenFlow message sets them, and the port that such a
+mirror sends to gets nothing else; the chip's does.
+
+Still to do: per-port learning off, the learning port state (it learns nothing
+here), the egress tag mode (`VLAN_PORT_EGR_TAG`), and the firmware's static
+entries for 01:80:c2:00:00:00. Unknowns: the ageing time register (300 s,
+`--ageing S` for tests), and whether a full L2 table floods (it does here).
 
 Note: `isolate P PORTS` writes exactly that mask, without the CPU port, so
 port P can't reach the switch's own address afterwards. That's the
@@ -418,15 +428,16 @@ turn STP or loop detection on before cabling one.
   diff the traces.
 - **Behaviour**, in rtlpg-tests: VLAN tagged/untagged/PVID/leaks; L2 learn and
   ageing; isolation; two switches cabled; LAG between two sims and against
-  Linux bonding; IGMP snooping; loop detection; web UI and API; firmware
-  update, and power cuts in the flash model; loader XMODEM. Not yet: STP rings
-  of 3 with link pulls; LLDP neighbours; mirroring; rate limits (iperf3).
+  Linux bonding; IGMP snooping; loop detection; rate limits and storm control;
+  port mirroring; web UI and API; firmware update, and power cuts in the flash
+  model; loader XMODEM. Not yet: STP rings of 3 with link pulls; LLDP
+  neighbours.
 - **Hybrid:** add a physical NIC to a sim bridge and cable it to a bench switch.
   Run the same tests sim ↔ silicon. This is the calibration loop for the
   register semantics.
 
 ## Phases
-1 to 4 are done.
+1 to 5 are done.
 1. **Core:** extract mcs51 + shim, dw8051 → rtl837x variant, banking, ISA tests.
 2. **Boot to prompt:** UART pty, timers/IRQs, flash file, register handshake
    with the seeded register file, traces, bank checker. Done when the
@@ -436,8 +447,7 @@ turn STP or loop detection on before cabling one.
 4. **Fabric I:** VLAN, PVID, frame types, ingress filter, L2 learn/static/ageing,
    flooding, isolation. Done when the VLAN tests pass and match silicon traces.
 5. **Fabric II:** STP states, traps, IGMP, loop detection, LAG, rate limits and
-   storm control are there; mirroring isn't. Of the counters, a port's frames
-   and bytes are.
+   storm control, port mirroring. Of the counters, a port's frames and bytes.
 6. **Networks:** the topology runner is there, with tests of two switches;
    hybrid with the bench isn't.
 
@@ -459,7 +469,6 @@ turn STP or loop detection on before cabling one.
   counts the FCS (rtlsim leaves it out, and pads to 60 first), descriptor
   bytes 1-2 and 6-7, whether `NIC_RX_BUFF_DATA` counts slots or bytes,
   whether the ASIC fills in UDP checksums, whether TX DMA wraps.
-- Mirroring registers.
 - ~~Whether OVS accepts packet-out `in_port=CONTROLLER` + `resubmit`~~: it
   does (OVS 3.5, OpenFlow 1.3): the frame enters table 0 with
   `in_port=CONTROLLER` and runs through the pipeline. rtlsim looks the

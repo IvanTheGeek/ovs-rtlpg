@@ -24,6 +24,7 @@ ADD = 0						# a FLOW_MOD's command; the others here delete
 METER_ADD, METER_MODIFY, METER_DELETE, ALL_METERS = 0, 1, 2, 0xffffffff
 IDLE_TIMEOUT, DELETE = 0, 2			# a FLOW_REMOVED's reason
 IN_PORT = 0x80000004				# its OXM header
+PACKET_OUT = 13					# a frame that rtlsim sends
 LEARN, L2 = 1, 2				# tables (src/fabric/compiler.h)
 P, Q = 5, 6					# two front ports, as OpenFlow has them
 IMAGE = b"\x00\x40" + b"\x00\x80\xfd"		# the header; nop, sjmp to the nop
@@ -37,12 +38,13 @@ def check(cond, msg):
 
 
 class Switch:
-    """The switch's end of an OpenFlow 1.3 connection. flows: (table, priority, match) -> cookie; meters: ID -> flags,
-    band, its length, rate, burst; got: the messages about either, (kind, command); refused: what OVS doesn't take"""
+    """The switch's end of an OpenFlow 1.3 connection. flows: (table, priority, match) -> cookie; acts: a flow -> its
+    instructions; meters: ID -> flags, band, its length, rate, burst; got: the messages about either, (kind, command);
+    refused: what OVS doesn't take; out: the frames that rtlsim sends, (port, frame)"""
 
     def __init__(self, path, flows=(), meters=()):
         self.flows, self.meters, self.buf = dict(flows), dict(meters), b""
-        self.got, self.refused, self.names = [], [], {}
+        self.got, self.refused, self.names, self.acts, self.out = [], [], {}, {}, []
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.settimeout(10)
         self.sock.connect(path)
@@ -80,6 +82,8 @@ class Switch:
                 self.flow_mod(body)
             if kind == METER_MOD:
                 self.meter_mod(body)
+            if kind == PACKET_OUT:		# with one action, the output
+                self.out.append((int.from_bytes(body[20:24], "big"), body[32:]))
 
     def flow_mod(self, b):
         table, command, _, _, priority = struct.unpack_from("!BBHHH", b, 16)
@@ -88,6 +92,7 @@ class Switch:
         if command == ADD:
             self.flows[f], self.names[f] = b[:8], None
             at = 40 + (len(f[2]) + 7) // 8 * 8
+            self.acts[f] = b[at:]
             while at < len(b):		# the instructions
                 kind, n = struct.unpack_from("!HH", b, at)
                 if kind == 6:

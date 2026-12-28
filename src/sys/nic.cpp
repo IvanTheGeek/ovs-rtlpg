@@ -1,5 +1,6 @@
 // nic.cpp - see nic.h.
 #include "sys/nic.h"
+#include "sys/mirror.h"
 #include "sys/trunk.h"
 
 #include <cstdio>
@@ -297,12 +298,17 @@ void cpu_nic::forward(std::vector<u8> f)
 			fprintf(stderr, "NIC TX %zuB dropped: no port (VLAN %u, pmask %04x)\n", f.size(), vid, pmask);
 		return;
 	}
+	// a mirror port gets a copy as another port sends it
+	mirror const mir(m_core);
+	int const copy = mir.form(m_core, CPU_PORT, dest, vlan);
+	if (copy >= 0)
+		dest |= peers & (1u << mir.port);
 	for (unsigned p = 0; p < 10; p++) {
 		if (!(dest & (1u << p)))
 			continue;
 		std::vector<u8> out = f;
 		if (!(flags & CPU_TAG_KEEP) && (vlan & VLAN_VALID)) {
-			bool const untag = vlan & (1u << (10 + p));
+			bool const untag = vlan & (1u << (10 + (copy >= 0 && int(p) == mir.port ? copy : p)));
 			if (untag && tagged)
 				out.erase(out.begin() + 12, out.begin() + 16);
 			else if (!untag && !tagged) {

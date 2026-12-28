@@ -110,6 +110,9 @@ std::string flow::text() const
 			break;
 		}
 		case of_action::RESUBMIT: add("resubmit(," + n + ")"); break;
+		case of_action::MARK: add("load:0x1->OXM_OF_METADATA[" + n + "]"); break;
+		case of_action::KEEP_TAG: add("move:NXM_OF_VLAN_TCI[]->NXM_NX_REG1[0..15]"); break;
+		case of_action::KEPT_TAG: add("move:NXM_NX_REG1[0..15]->NXM_OF_VLAN_TCI[]"); break;
 		}
 	}
 	if (write_meta_mask) {

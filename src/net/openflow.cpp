@@ -40,6 +40,7 @@ enum : u32 {
 	OXM_ETH_TYPE = 0x80000a02, OXM_VLAN_VID = 0x80000c02, OXM_VLAN_VID_W = 0x80000d04,
 	OXM_IP_PROTO = 0x80001401, OXM_IPV4_SRC = 0x80001604, OXM_IPV4_DST = 0x80001804, OXM_IPV4_DST_W = 0x80001908,
 	OXM_UDP_DST = 0x80002002, OXM_ARP_OP = 0x80002a02,
+	NXM_VLAN_TCI = 0x00000802, NXM_REG1 = 0x00010204,	// Open vSwitch's own classes: the whole tag, or 0; a register
 };
 enum : u8 { OFPFC_ADD = 0, OFPFC_DELETE = 3, OFPFC_DELETE_STRICT = 4 };
 enum : u16 { OFPMC_ADD = 0, OFPMC_MODIFY = 1, OFPMC_DELETE = 2 };
@@ -191,6 +192,20 @@ static void put_actions(std::vector<u8> &m, const std::vector<of_action> &acts)
 		}
 		case of_action::RESUBMIT:
 			put_resubmit(m, OFPP_IN_PORT, a.arg);
+			break;
+		case of_action::MARK:		// load:1->OXM_OF_METADATA[arg]
+			put_nx(m, 24, 7);	// NXAST_REG_LOAD
+			put16(m, a.arg << 6);	// one bit, that one
+			put32(m, OXM_METADATA);
+			put64(m, 1);
+			break;
+		case of_action::KEEP_TAG:	// move:NXM_OF_VLAN_TCI[]->NXM_NX_REG1[0..15]
+		case of_action::KEPT_TAG:	// and back
+			put_nx(m, 24, 6);	// NXAST_REG_MOVE
+			put16(m, 16);		// bits, from the lowest on, there and here
+			put32(m, 0);
+			put32(m, a.type == of_action::KEEP_TAG ? NXM_VLAN_TCI : NXM_REG1);
+			put32(m, a.type == of_action::KEEP_TAG ? NXM_REG1 : NXM_VLAN_TCI);
 			break;
 		}
 	}
