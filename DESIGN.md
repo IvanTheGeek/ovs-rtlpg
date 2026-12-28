@@ -184,9 +184,11 @@ frame. Two bits in metadata say so. They are set where a frame leaves by the
 mirror port, or by one whose sent frames are copied: there `bundle_load` picks
 the port even if it is the only one, since it never picks one without a link,
 and table 8 has the marks and the output. Register 1 has the VLAN tag for the
-copy, as the frame came in or as it leaves by the copied port. Open vSwitch has
-mirrors of its own, but no OpenFlow message sets them, and the port that such a
-mirror sends to gets nothing else; the chip's does.
+copy, as the frame came in or as it leaves by the copied port. Of several copied
+ports it is the lowest one's, though those with a tag send first: each has a bit
+of its own in metadata, and leaves the register alone if a lower one's is set.
+Open vSwitch has mirrors of its own, but no OpenFlow message sets them, and the
+port that such a mirror sends to gets nothing else; the chip's does.
 
 Still to do (phase 5): multicast entries and IGMP, per-port learning off, the
 egress tag mode (`VLAN_PORT_EGR_TAG`), counters from OVS stats.

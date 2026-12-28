@@ -234,7 +234,7 @@ beside this checkout. They use this repository's simulator and libraries
   one that isn't, and one with an entry for a single sender.
 - **`tests/limits`** checks the meters that rate limits and storm control
   become, which frames pass which of them, and how they reach OVS.
-- **`tests/mirror`** has what a real switch copied to its mirror port of 132
+- **`tests/mirror`** has what a real switch copied to its mirror port of 303
   frames, and checks that rtlsim does the same.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.

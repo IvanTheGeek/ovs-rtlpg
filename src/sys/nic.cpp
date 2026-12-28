@@ -300,7 +300,7 @@ void cpu_nic::forward(std::vector<u8> f)
 	}
 	// a mirror port gets a copy as another port sends it
 	mirror const mir(m_core);
-	int const copy = mir.form(m_core, CPU_PORT, dest, vlan);
+	int const copy = mir.form(m_core, CPU_PORT, dest);
 	if (copy >= 0)
 		dest |= peers & (1u << mir.port);
 	for (unsigned p = 0; p < 10; p++) {
