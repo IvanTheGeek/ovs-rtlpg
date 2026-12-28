@@ -27,9 +27,10 @@ enum : u32 { ETH_P_RRCP = 0x8899, RLDP_EN = 0x01 };
 // 13:11 the ingress port's trunk group + 1, 0 without one; bits 31:16 the
 // OpenFlow port that OVS picked of a trunk group, for table 8. For a mirror
 // port's copy, bit 37: one is wanted; 38: the mirror port has the frame; 39:
-// table 0 has seen to it.
+// table 0 has seen to it; 40 and up: which ports whose sent frames are copied
+// have sent it.
 enum : u64 { META_ISOLATION = 0x3ff, META_UNTAGGED = 0x400, META_TRUNK = 0x3800, META_PICKED = 0xffff0000 };
-enum : u32 { MARK_COPY = 37, MARK_THERE = 38, MARK_SEEN = 39 };
+enum : u32 { MARK_COPY = 37, MARK_THERE = 38, MARK_SEEN = 39, MARK_SENT = 40 };
 static constexpr unsigned CPU_PORT = 9;
 
 static u16 pvid(const switch_core &core, unsigned port)
@@ -447,7 +448,9 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		fl.push_back(f);
 	}
 
-	// 4 to 7: the limits, 8: the port that was picked, and 9: the mirror port's copy
+	// 4 to 7: the limits, 8: the port that was picked, and 9: the mirror port's copy.
+	// That looks as the lowest of the copied ports sends it, but the first ones to
+	// send are those with a tag. So each notes that it did, and looks for a lower one.
 	compile_limits(core, ports, fl);
 	for (unsigned p : ports) {
 		u32 const group = trunk_ports(core, p);
@@ -456,13 +459,22 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		flow f = make(TABLE_PICKED, 1);
 		f.meta = u64(p + 1) << 16;
 		f.meta_mask = META_PICKED;
+		of_action const send = out(1u << p, limited_out);
 		if (int(p) == mir.port)
 			f.actions.push_back({of_action::MARK, MARK_THERE});
 		if (mir.out >> p & 1) {
+			if (u64 const lower = mir.out & ((1u << p) - 1)) {
+				flow sent = f;
+				sent.actions.push_back(send);
+				fl.push_back(sent);
+				f.priority = 2;
+				f.meta_mask |= lower << MARK_SENT;
+			}
 			f.actions.push_back({of_action::MARK, MARK_COPY});
+			f.actions.push_back({of_action::MARK, MARK_SENT + p});
 			f.actions.push_back({of_action::KEEP_TAG});
 		}
-		f.actions.push_back(out(1u << p, limited_out));
+		f.actions.push_back(send);
 		fl.push_back(f);
 	}
 	if (mir.port >= 0) {

@@ -123,7 +123,7 @@ void rldp_engine::forward(unsigned port, const u8 *f, size_t n, bool flood)
 	if (flood && forwards(port) && vl >> 25 & 1)
 		to = trunk_pick(c, u16(vl & iso & up & ~trunk_ports(c, port)));
 	mirror const mir(c);
-	int const copy = mir.form(c, port, to, vl);
+	int const copy = mir.form(c, port, to);
 	if (copy >= 0)
 		to |= up & (1u << mir.port);
 	for (auto &bp : m_sys.board_info().ports) {

@@ -29,10 +29,10 @@ def write_image(path, regs, end):
                                        for s, v in sfrs(*r)) + end)
 
 
-def compiled(rtlsim, image, regs, meters=None):
+def compiled(rtlsim, image, regs, meters=None, board=BOARD):
     """The flows for these registers: [(table, priority, match fields, actions)]. Puts the meters into a dict, if given one."""
     write_image(image, regs, HALT)
-    out = subprocess.run([rtlsim, "--image", image, "--board", BOARD, "--print-flows", "--quiet"],
+    out = subprocess.run([rtlsim, "--image", image, "--board", board, "--print-flows", "--quiet"],
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout
     if meters is not None:
         meters.update(re.findall(r"^meter=(\d+) (.*)$", out, re.M))
@@ -77,9 +77,11 @@ def walk(flows, port, dst, vid=None, src="02:00:00:00:00:01", ip=None, pick=None
         return fields.get(field) == want
 
     def look(table, in_port=port + 1):
-        """What a table has for the frame"""
-        return max((f for f in flows if f[0] == table and all(matches(*m, in_port) for m in f[2])),
-                   key=lambda f: f[1], default=(0, 0, [], []))[3]
+        """What a table has for the frame. Of two flows with the same priority Open vSwitch may take either, so they have to say the same"""
+        hits = [f for f in flows if f[0] == table and all(matches(*m, in_port) for m in f[2])]
+        best = [f[3] for f in hits if f[1] == max(h[1] for h in hits)] or [[]]
+        assert all(a == best[0] for a in best), f"table {table} has {len(best)} flows of one priority for a frame: {best}"
+        return best[0]
 
     def go(table):
         """What the tables do with the frame, from this one on"""

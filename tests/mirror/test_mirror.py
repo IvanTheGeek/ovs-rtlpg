@@ -7,10 +7,14 @@ Port M gets a copy of what other ports receive or send. The test sets the
 registers as a firmware does and follows frames through the flows that rtlsim
 makes of them (tests/flows.py):
 
-- CHIP and TAGGED have what an RTL8372 did with 132 frames between three of its
-  ports, and rtlsim has to do the same;
-- so for what a test of the chip didn't ask, but its rule says: a frame that a
-  port may not take, one that is trapped, a snooped multicast group;
+- CHIP, TAGGED and GROUP have what an RTL8372 did with 207 frames between three
+  of its ports, and rtlsim has to do the same;
+- the same for 96 more, all the ways to have a frame come in on one of its ports
+  3 to 6, two others send it on, one with a tag and one without, and the fourth
+  be the mirror port: the copy looks as the lower of the copied ports sends it;
+- so for what a test of the chip didn't ask, but its rule says: more than two
+  copied ports, some without a link; a frame that a port may not take, one that
+  is trapped, a snooped multicast group;
 - a trunk group's frame is copied if OVS takes the copied port for it, and
   nothing is copied that a port without a link would have sent;
 - a copy passes the limits of the port it came in on and of the mirror port;
@@ -20,7 +24,7 @@ With --ofp, and the test standing in for Open vSwitch (tests/ofp), one write to
 either register changes the flows. And the frames that rtlsim switches by itself
 are copied too: the CPU's own, and other switches' loop probes.
 """
-import argparse, os, struct, subprocess, sys, tempfile, time
+import argparse, itertools, os, struct, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, ".."), os.path.join(HERE, "../ofp")]
 from flows import BOARD, CPU, LOOP, SWITCH, compiled, sfrs, walk, write_image
@@ -33,6 +37,7 @@ CTRL, CONF, ISOLATION, STATES, TRUNK, LOOKUP = 0x6048, 0x604c, 0x50c0, 0x5310, 0
 ACCEPT, VLAN_CTRL, FILTER, LACP, TRAP_TO, RLDP = 0x4e10, 0x4e14, 0x4e18, 0x4ed4, 0x6724, 0x106c
 PASS, LIMIT_IN, LIMIT_OUT, LIMITED = 0x4c10, 0x4c18, 0x1c34, 1 << 20 | 64
 DISABLED, BLOCKING, LEARNING = range(3)
+NINE_PORTS = os.path.join(HERE, "../../boards/keeplink_kp_9000_9xhpml_v1_2.json")
 MAC = {"A": "02:00:00:00:00:0a", "B": "02:00:00:00:00:0b", "R": "02:00:00:00:00:0d", "switch": "02:00:00:00:00:0e", "nobody": "02:00:00:00:00:99",
        "all": "ff:ff:ff:ff:ff:ff", "LACP": "01:80:c2:00:00:02", "239.1.2.3": "01:00:5e:01:02:03"}
 failures = 0
@@ -67,24 +72,24 @@ BASE = [*SWITCH.items(), *vlan(1, (A, B, M)), *host("A", A), *host("B", B), *hos
 ALL_OF_B = mirror([B], [B])
 SETUPS = [("no mirror", []), ("what B receives", mirror([B])), ("what B sends", mirror([], [B])), ("all that A and B do", mirror([A, B], [A, B])),
           ("all that B does, which may not send to M", [*ALL_OF_B, (ISOLATION + 4 * B, 0x3f8 & ~(1 << M))]), ("the same, M learning", [*ALL_OF_B, state(M, LEARNING)]),
-          ("the same, B blocked", [*ALL_OF_B, state(B, BLOCKING)]), ("the same, M blocked", [*ALL_OF_B, state(M, BLOCKING)])]
+          ("the same, B blocked", [*ALL_OF_B, state(B, BLOCKING)]), ("the same, M blocked", [*ALL_OF_B, state(M, BLOCKING)]), ("the same, M disabled", [*ALL_OF_B, state(M, DISABLED)])]
 # a frame: the port it comes in on, the address it is for, and its tag; and for each of the set-ups, where it goes, and with which tag
 CHIP = """
-B A      -    A    A,M     A    A,M     A    A  M     A
-B all    -    A,M  A,M     A,M  A,M     A    A  M     A
-B nobody -    A,M  A,M     A,M  A,M     A    A  M     A
-B B      -    -    M       -    M       -    -  M     -
-B A      1    A    A,M:1   A    A,M     A    A  M:1   A
-B A      99   -    M:99    -    M:99    -    -  M:99  -
-B LACP   -    -    M       -    M       -    -  M     -
-B switch -    -    M       -    M       -    -  M     -
-A B      -    B    B       B,M  B,M     B,M  B  -     B
-A all    -    B,M  B,M     B,M  B,M     B,M  B  M     B
-A B      1    B    B       B,M  B,M     B,M  B  -     B
-M A      -    A    A       A    A       A    -  A     -
-M all    -    A,B  A,B     A,B  A,B     A,B  -  A     -
-B all    1    A,M  A,M     A,M  A,M     A    A  M:1   A
-A all    1    B,M  B,M     B,M  B,M     B,M  B  M     B"""
+B A      -    A    A,M     A    A,M     A    A  M     A  A
+B all    -    A,M  A,M     A,M  A,M     A    A  M     A  A
+B nobody -    A,M  A,M     A,M  A,M     A    A  M     A  A
+B B      -    -    M       -    M       -    -  M     -  -
+B A      1    A    A,M:1   A    A,M     A    A  M:1   A  A
+B A      99   -    M:99    -    M:99    -    -  M:99  -  -
+B LACP   -    -    M       -    M       -    -  M     -  -
+B switch -    -    M       -    M       -    -  M     -  -
+A B      -    B    B       B,M  B,M     B,M  B  -     B  B
+A all    -    B,M  B,M     B,M  B,M     B,M  B  M     B  B
+A B      1    B    B       B,M  B,M     B,M  B  -     B  B
+M A      -    A    A       A    A       A    -  A     -  -
+M all    -    A,B  A,B     A,B  A,B     A,B  -  A     -  -
+B all    1    A,M  A,M     A,M  A,M     A    A  M:1   A  A
+A all    1    B,M  B,M     B,M  B,M     B,M  B  M     B  B"""
 # the same for VLAN 10, which has A with a tag. All that B does is copied
 TAGGED_SETUPS = [("B with a tag, and M not at all", vlan(10, tagged=(A, B))), ("B with a tag, M without", vlan(10, (M,), (A, B))), ("B without a tag, M with one", vlan(10, (B,), (A, M)))]
 TAGGED = """
@@ -92,6 +97,24 @@ B A      10   A:10,M:10  A:10,M:10  A:10,M:10
 A B      10   B:10,M:10  B:10,M:10  B,M
 B all    10   A:10,M:10  A:10,M     A:10,M:10
 A all    10   B:10,M:10  B:10,M     B,M:10"""
+# and with B and M a trunk group, of which the chip took B for these frames
+GROUP_SETUPS = [("no mirror", []), ("what B receives", mirror([B])), ("what M receives, copied to B", mirror([M], port=B)), ("what A receives", mirror([A]))]
+GROUP = """
+B A      -    A    A,M    A    A
+B all    -    A    A,M    A    A
+B nobody -    A    A,M    A    A
+B B      -    -    M      -    -
+B A      1    A    A,M:1  A    A
+B A      99   -    M:99   -    -
+B LACP   -    -    M      -    -
+B switch -    -    M      -    -
+A B      -    B    B      B    B,M
+A all    -    B    B      B    B,M
+A B      1    B    B      B    B,M:1
+M A      -    A    A      A,B  A
+M all    -    A    A      A,B  A
+B all    1    A    A,M:1  A    A
+A all    1    B    B      B    B,M:1"""
 
 
 def goes(flows, port, to, vid=None, cpu=False, **frame):
@@ -100,13 +123,41 @@ def goes(flows, port, to, vid=None, cpu=False, **frame):
     return ",".join(sorted(names[who] + ("" if tag is None else f":{tag}") for who, tag, _ in walk(flows, port, MAC[to], vid, **frame) if who in names)) or "-"
 
 
-def as_the_chip(switch, name, setups, table, *more):
+def as_the_chip(switch, name, setups, table, *more, **how):
     rows = [r.split() for r in table.strip().split("\n")]
     for i, (setup, regs) in enumerate(setups):
         flows = switch(*more, *regs)
         wrong = [f"{port} to {to}, tag {tag}: {got}, not {want[i]}" for port, to, tag, *want in rows
-                 if (got := goes(flows, next(p for p in NAME if NAME[p] == port), to, None if tag == "-" else int(tag))) != want[i]]
+                 if (got := goes(flows, next(p for p in NAME if NAME[p] == port), to, None if tag == "-" else int(tag), **how)) != want[i]]
         check(not wrong, f"{name}{setup}: {len(rows)} frames go where the chip has them {wrong or ''}")
+
+
+def one_with_a_tag(plain, tagged, port, vid, copied, down=None):
+    """What gets to two ports, one without a tag and one with it, and to a mirror port: as the lowest of the copied ones with a link sends it"""
+    looks = {p: vid if p == tagged else None for p in sorted((plain, tagged)) if p != down}
+    return {NAME[p]: t for p, t in looks.items()} | {NAME[port]: t for p, t in reversed(looks.items()) if p in copied}
+
+
+def the_lowest(switch):
+    """A broadcast that more than one copied port sends on"""
+    wrong = []
+    for frm, port, plain, tagged in itertools.permutations((A, B, M, R)):
+        for sent in [], [plain], [tagged], [plain, tagged]:
+            flows = switch(*vlan(10, (plain,), (frm, tagged)), *mirror([], sent, port))
+            got = {NAME[who]: tag for who, tag, _ in walk(flows, frm, MAC["all"], 10) if who in NAME and who != CPU}
+            if got != one_with_a_tag(plain, tagged, port, 10, sent):
+                wrong.append(f"from {frm}, {plain} without a tag and {tagged} with one, to {port} a copy of what {sent} send: {got}")
+    check(not wrong, f"two ports send a frame on, one with a tag and one without: the copy looks as the lower of the copied ones sends it, in all 96 ways {wrong[:3] or ''}")
+    wrong = []
+    for n in range(128):		# a switch with ports 0 to 8. Those below 7 send on what comes in on 8, and which of them have a tag?
+        tagged = [p for p in range(7) if n >> p & 1]
+        flows = switch(*((ISOLATION + 4 * p, 0x3ff) for p in range(9)), *vlan(10, set(range(7)) - set(tagged), (8, *tagged)), *mirror([], range(7), 7), board=NINE_PORTS)
+        for low in range(8):		# the lowest one with a link
+            got = {who: tag for who, tag, _ in walk(flows, 8, MAC["all"], 10, down=range(low)) if who in range(9)}
+            looks = {p: 10 if p in tagged else None for p in range(low, 7)}
+            if got != looks | ({7: looks[low]} if looks else {}):
+                wrong.append(f"{tagged} with a tag, none below {low} with a link: {got}")
+    check(not wrong, f"seven do, each with a tag or without, and the first ones without a link: as the lowest that has one, in all 1,024 ways {wrong[:3] or ''}")
 
 
 def by_the_rule(switch):
@@ -127,8 +178,6 @@ def by_the_rule(switch):
     group = [(0x5cb8, 0), (0x5cbc, (1 << B & 3) << 30 | 0x1f010203), (0x5cc0, 1 << B >> 2), (0x5cac, 4 << 8 | 3), (LOOKUP, 8)]
     got = [goes(switch(*group, *mirror([], [p])), A, "239.1.2.3", ip="239.1.2.3") for p in (B, R)]
     check(got == ["B,M", "B"], f"a snooped multicast group's: copied where B sends them {got}")
-    got = goes(switch(*vlan(10, (R,), (A, B)), *mirror([], [B, R])), A, "all", 10)
-    check(got == "B:10,M,R", f"one that two copied ports send, B with a tag and R without: one copy, without {got}")
 
 
 def in_a_group(switch):
@@ -139,9 +188,15 @@ def in_a_group(switch):
     check(got == (["B,M", "R"], ["B,M:1", "M:1,R"]), f"B and port {R} are a group, and what B sends is copied: what goes out of port {R} isn't {got}")
     got = [goes(switch(*group, *mirror([B], [B])), p, "A") for p in (B, R)]
     check(got == ["A,M", "A"], f"... nor what comes in there {got}")
-    flows = switch((TRUNK, 1 << M | 1 << R), *vlan(1, (A, B)), *mirror([B, R], [A]))
-    got = goes(flows, B, "A"), goes(flows, R, "A")
-    check(got == ("A,M", "A"), f"M and port {R} are one: M gets nothing of what comes in on it {got}")
+    as_the_chip(switch, "B and M are one, ", GROUP_SETUPS, GROUP, (TRUNK, 1 << B | 1 << M), pick=B)
+    flows = switch((TRUNK, 1 << B | 1 << M), *mirror([A]))
+    got = goes(flows, A, "B", pick=M), goes(flows, A, "all", pick=M)
+    check(got == ("M", "M"), f"... and of what goes out of M there is no copy {got}")
+    flows = switch((TRUNK, 1 << M | 1 << R), *vlan(1, (), (A, B)), *mirror([], [A]))
+    got = goes(flows, B, "A"), goes(flows, R, "A"), goes(flows, M, "A")
+    check(got == ("A:1,M:1", "A:1,M:1", "A:1"), f"M and port {R} are one: M gets what comes in on that and A sends, but not what comes in on itself {got}")
+    got = goes(switch((TRUNK, 1 << M | 1 << R), *mirror([R]), (ISOLATION + 4 * R, 0x3f8 & ~(1 << M))), R, "A")
+    check(got == "A", f"... nor, if port {R} may not send to it, what comes in there {got}")
 
 
 def with_limits(switch):
@@ -258,6 +313,22 @@ def by_itself(rtlsim, d):
             """A loop probe comes in: another switch's, or this one's own"""
             sim.nic_inject(port, own or (b"\xff" * 6 + b"\x00\xe0\x4c\0\0\0" + b"\x88\x99\x23" + b"\x01\x02\x03\x04\x05\x06").ljust(size, b"\0"))
             return left()
+
+        def as_the_lower(send, members):
+            """Two copied ports send a frame, one with a tag and one without, in all 24 ways to choose the ports: is the copy as the lower
+            one sends it, and as the other does when that has no link? Says which weren't"""
+            wrong = []
+            for frm, port, plain, tagged in itertools.permutations((A, B, M, R)):
+                regs(*vlan(7, members(frm, plain), (tagged,)), *mirror([], [plain, tagged], port))
+                for down in None, min(plain, tagged):
+                    if down:
+                        sim.link(down, False)
+                    got = send(frm)
+                    if down:
+                        sim.link(down)
+                    if got != one_with_a_tag(plain, tagged, port, 7, [plain, tagged], down):
+                        wrong.append(f"{plain} without a tag and {tagged} with one, {f'{down} without a link, ' if down else ''}to {port}: {got}")
+            return wrong[:3] or ''
         for p in (A, B, M):
             sim.link(p)
         regs(*BASE, *host("B", B, 7), (0x7844, 0x7fd), (0x7860, 1), state(M, 3))		# the CPU port's TX area, and sending on; all ports forward
@@ -274,9 +345,11 @@ def by_itself(rtlsim, d):
         regs(*vlan(7, (B, ), (A, M)))
         got = cpu_sends("B", vid=7), cpu_sends(vid=7), cpu_sends(ports=[B], vid=7, keep=True)
         check(got == ({"B": None, "M": None}, {"A": 7, "B": None, "M": 7}, {"B": 7, "M": 7}), f"B without a tag, and M with one: as B sends it, unless M gets it anyway {got}")
-        regs(*vlan(7, (B, ), (A, )), *mirror([], [A, B]))
-        got = cpu_sends(vid=7)
-        check(got == {"A": 7, "B": None, "M": None}, f"one that two copied ports send, A with a tag and B without: one copy, without {got}")
+        sim.link(R)
+        wrong = as_the_lower(lambda frm: cpu_sends(vid=7), lambda frm, plain: (plain,))
+        check(not wrong, f"one that two copied ports send, one with a tag and one without: as the lower sends it, or the other if that has no link, in all 24 ways {wrong}")
+        sim.link(R, False)
+        regs(*vlan(7, (B, ), (A, )), *host("B", B))		# it may have been forgotten with the link
         regs(*mirror([B]))
         got = cpu_sends("B")
         check(got == {"B": None}, f"what B receives is copied: not what the CPU sends there {got}")
@@ -289,7 +362,6 @@ def by_itself(rtlsim, d):
         sim.link(B, False)
         got = *got, cpu_sends(ports=[B])
         sim.link(B)
-        regs(*host("B", B, 7))		# it may have been forgotten with the link
         check(got == ({"B": None}, {"B": None}, {}), f"M blocked, or without a link: only to B; for B alone, which has no link: nowhere {got}")
 
         # loop probes
@@ -307,6 +379,14 @@ def by_itself(rtlsim, d):
         regs(*mirror([], [A]))
         got = neighbour(A), neighbour(B)
         check(got == ({"B": 7}, {"A": None, "M": None}), f"what A sends is copied: the one that came in there isn't {got}")
+        sim.link(R)
+        wrong = as_the_lower(neighbour, lambda frm, plain: (frm, plain))
+        check(not wrong, f"two copied ports send it on, one with a tag and one without: as the lower sends it, or the other if that has no link, in all 24 ways {wrong}")
+        regs((TRUNK, 1 << M | 1 << R), *vlan(7, (A, B, M, R)), *mirror([R]))
+        got = neighbour(R), neighbour(M)
+        regs((TRUNK, 0))
+        sim.link(R, False)
+        check(got == ({"A": None, "B": None, "M": None}, {"A": None, "B": None}), f"M and port {R} are a group: M gets a copy of what comes in on that, not on itself {got}")
         regs((0x5cb8, 1 << A | 1 << B), (0x5cac, 7 << 16 | 3 << 8 | 3), *ALL_OF_B)		# without the bit that has it valid
         got = neighbour(A), neighbour(B)
         regs(*vlan(7, (A,), (B,)))
@@ -330,11 +410,11 @@ def main():
     ap.add_argument("--rtlsim", default=os.path.join(HERE, "../../build/rtlsim"))
     a = ap.parse_args()
     with tempfile.TemporaryDirectory(prefix="rtlsim-mirror-") as d:
-        def switch(*regs):
-            return compiled(a.rtlsim, os.path.join(d, "regs.bin"), [*BASE, *regs])
+        def switch(*regs, board=BOARD):
+            return compiled(a.rtlsim, os.path.join(d, "regs.bin"), [*BASE, *regs], board=board)
         as_the_chip(switch, "", SETUPS, CHIP)
         as_the_chip(switch, "VLAN 10, ", TAGGED_SETUPS, TAGGED, *host("A", A, 10), *host("B", B, 10), *ALL_OF_B)
-        for test in (by_the_rule, in_a_group, with_limits, nothing_to_copy):
+        for test in (the_lowest, by_the_rule, in_a_group, with_limits, nothing_to_copy):
             test(switch)
         on_the_wire(a.rtlsim, d)
         by_itself(a.rtlsim, d)
