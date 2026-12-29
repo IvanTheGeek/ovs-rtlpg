@@ -22,7 +22,8 @@
 //   of its trunk group does;
 // - the CPU's own frames are copied like others that a port sends, but not the
 //   chip's loop probes;
-// - a tag keeps its priority, and the mirror port's limit holds for copies.
+// - a tag keeps its priority, and the mirror port's limit holds for copies, of
+//   which fewer can wait there than of its other frames (fabric/limits.h).
 //
 // Assumed: what comes in on another port of its group, and a copied port sends
 // on, is copied as well. Measured was what is copied as it comes in there.

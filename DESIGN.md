@@ -223,6 +223,8 @@ and table 8 has the marks and the output. Register 1 has the VLAN tag for the
 copy, as the frame came in or as it leaves by the copied port. Of several copied
 ports it is the lowest one's, though those with a tag send first: each has a bit
 of its own in metadata, and leaves the register alone if a lower one's is set.
+If the mirror port has a limit on what it sends out, copies pass a meter of
+their own before it: on the chip fewer of them can wait than of other frames.
 Open vSwitch has mirrors of its own, but no OpenFlow message sets them, and the
 port that such a mirror sends to gets nothing else; the chip's does.
 
