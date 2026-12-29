@@ -62,6 +62,7 @@ public:
 	void set_link(unsigned phys_port, int speed);
 	int link(unsigned phys_port) const;
 	u16 links() const;		// the ports that have one, bit n physical port n
+	u16 linked() const;		// ... or are in a trunk group with one that has
 	bool phy_down(unsigned phys_port) const { return (m_copper >> phys_port & 1) && !(m_offer[phys_port] & m_other[phys_port]); }
 	std::function<void(unsigned phys_port)> phy_switched;
 
@@ -156,6 +157,8 @@ private:
 	void model_los();
 	void model_pse();
 	void model_code_ram_load();
+	void model_trunks();
+	void forget(u16 ports);
 	u8 busy_read(u32 flash_addr, u16 addr, bool code, bool cpu);
 
 	rtl837x_cpu m_cpu;
