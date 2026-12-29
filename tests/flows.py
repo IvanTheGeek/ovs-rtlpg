@@ -22,9 +22,10 @@ def sfrs(addr, val):
 
 
 def write_image(path, regs, end):
-    """mov SFR,#value for each write, then the end"""
+    """mov SFR,#value for each write, then the end. regs: a dict, or pairs where a register is written twice"""
     with open(path, "wb") as f:
-        f.write(b"\x00\x40" + b"".join(bytes((0x75, s, v)) for r in regs.items() for s, v in sfrs(*r)) + end)
+        f.write(b"\x00\x40" + b"".join(bytes((0x75, s, v)) for r in (regs.items() if isinstance(regs, dict) else regs)
+                                       for s, v in sfrs(*r)) + end)
 
 
 def compiled(rtlsim, image, regs):
@@ -32,14 +33,14 @@ def compiled(rtlsim, image, regs):
     write_image(image, regs, HALT)
     out = subprocess.run([rtlsim, "--image", image, "--board", BOARD, "--print-flows", "--quiet"],
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout
-    return [(int(t), int(p), [x.split("=") for x in m.split(",") if "=" in x], a.split(","))
+    return [(int(t), int(p), [x.split("=") for x in m.split(",") if "=" in x and not x.startswith("idle_timeout")], re.findall(r"[^,(]+(?:\([^()]*\))?", a))
             for t, p, m, a in re.findall(r"^table=(\d+),priority=(\d+)(.*) actions=(.*)$", out, re.M)]
 
 
-def follow(flows, port, dst, vid=None):
+def follow(flows, port, dst, vid=None, src="02:00:00:00:00:01"):
     """Who gets a frame that came in on a port, not an IP one: [(who, VID)], the VID None without a tag.
     "cpu" is the CPU, "learn" the chip's own copy, by which it learns the source."""
-    meta, table, got = 0, 0, []
+    meta, got = 0, []
 
     def matches(field, want):
         value, _, mask = want.partition("/")
@@ -47,21 +48,30 @@ def follow(flows, port, dst, vid=None):
             return (0 if vid is None else 0x1000 | vid) & int(mask or "0x1fff", 0) == int(value, 0)
         if field == "metadata":
             return meta & int(mask, 0) == int(value, 0)
-        return {"in_port": str(port + 1), "dl_dst": dst}.get(field) == want
-    while table is not None:
-        hit = max((f for f in flows if f[0] == table and all(matches(*m) for m in f[2])), key=lambda f: f[1], default=(0, 0, [], []))
-        for a in hit[3]:
-            kind, _, arg = a.partition(":")
-            if kind == "CONTROLLER":
-                got.append(("learn" if table == 1 else "cpu", vid))
-            elif kind == "output" and int(arg) != port + 1:
-                got.append((int(arg) - 1, vid))
-            elif kind in ("push_vlan", "pop_vlan"):
-                vid = 0 if kind == "push_vlan" else None
-            elif kind == "set_field":
-                vid = int(arg.split("->")[0]) & 0xfff
-            elif kind == "write_metadata":
-                value, mask = (int(x, 0) for x in arg.split("/"))
-                meta = meta & ~mask | value
-        table = next((int(a[11:]) for a in hit[3] if a.startswith("goto_table:")), None)
+        return {"in_port": str(port + 1), "dl_dst": dst, "dl_src": src}.get(field) == want
+
+    def go(table):
+        """What the tables do with the frame, from this one on"""
+        nonlocal meta, vid
+        while table is not None:
+            hit = max((f for f in flows if f[0] == table and all(matches(*m) for m in f[2])), key=lambda f: f[1], default=(0, 0, [], []))
+            for a in hit[3]:
+                kind, _, arg = a.partition(":")
+                if kind == "CONTROLLER":
+                    got.append(("learn" if table == 1 else "cpu", vid))
+                elif kind == "output" and int(arg) != port + 1:
+                    got.append((int(arg) - 1, vid))
+                elif a.startswith("resubmit(,"):
+                    go(int(a[10:-1]))
+                elif kind == "load":
+                    meta |= 1 << int(re.fullmatch(r"0x1->OXM_OF_METADATA\[(\d+)\]", arg)[1])
+                elif kind in ("push_vlan", "pop_vlan"):
+                    vid = 0 if kind == "push_vlan" else None
+                elif kind == "set_field":
+                    vid = int(arg.split("->")[0]) & 0xfff
+                elif kind == "write_metadata":
+                    value, mask = (int(x, 0) for x in arg.split("/"))
+                    meta = meta & ~mask | value
+            table = next((int(a[11:]) for a in hit[3] if a.startswith("goto_table:")), None)
+    go(0)
     return got

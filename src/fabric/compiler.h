@@ -8,16 +8,18 @@
 //     VLAN filter (VLAN_PORT_IGR_FLTR 0x4e18 bit per port, with VLAN_CTRL
 //     0x4e14 bit 2): a tagged frame only for VLANs the port is a member of.
 //     The port's isolation mask (PORT_ISOLATION 0x50c0 + 4 * port: where its
-//     frames may go) goes into metadata. Before all that: a reserved multicast
-//     address that the chip is to trap goes to the controller, one that it is
-//     to drop nowhere (sys/rma.h); and a port that isn't forwarding
-//     (MSTP_STATES 0x5310) takes in BPDUs only.
+//     frames may go) goes into metadata. Before all that: a frame to a reserved
+//     multicast address that the chip is to trap is copied to the controller,
+//     and one that it is to trap or drop goes on only for its source to be
+//     learned (sys/rma.h), which a bit of metadata says; and a port that isn't
+//     forwarding (MSTP_STATES 0x5310) takes in BPDUs only.
 //   1 learn: a frame whose (VID, source MAC) the L2 table has on its ingress
 //     port goes on; any other is also copied to the controller, which learns
 //     it into the L2 table. A dynamic entry's flow has the ageing time as
 //     idle timeout, and its removal ages the entry out.
-//   2 L2: a known unicast destination goes to its port if the isolation mask
-//     allows it, else nowhere; the CPU's entries go to the controller.
+//   2 L2: a frame with that bit goes no further; a known unicast destination
+//     goes to its port if the isolation mask allows it, else nowhere; the CPU's
+//     entries go to the controller.
 //   3 flood: everything else goes to the VLAN's members the isolation mask
 //     allows, tagged first, then with the tag popped to the untagged ones
 //     (the VLAN entry's untag mask). The CPU's copy goes to the controller.

@@ -20,8 +20,10 @@ enum : u32 { IGMP_TRAP = 0x2a, ETH_P_IP = 0x0800, IPPROTO_IGMP = 2 };
 // RLDP probes (Realtek's RRCP EtherType) and the control register's enable bit
 enum : u32 { ETH_P_RRCP = 0x8899, RLDP_EN = 0x01 };
 // Metadata: bits 9:0 the ingress port's isolation mask; bit 10 set by table 0
-// when the frame came in untagged (table 0 pushes a tag on every frame).
+// when the frame came in untagged (table 0 pushes a tag on every frame); bit 14
+// when the chip keeps the frame for the CPU or drops it.
 enum : u64 { META_ISOLATION = 0x3ff, META_UNTAGGED = 0x400 };
+enum : u32 { MARK_KEPT = 14 };
 static constexpr unsigned CPU_PORT = 9;
 
 static u16 pvid(const switch_core &core, unsigned port)
@@ -80,11 +82,14 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		bpdu.in_port = p + 1;
 		bpdu.has_dst = true;
 		bpdu.dst = {0x01, 0x80, 0xc2, 0x00, 0x00, 0x00};
+		bpdu.meta_mask = 1ull << MARK_KEPT;	// one that is trapped has been there
 		bpdu.actions.push_back({of_action::CONTROLLER});
 		fl.push_back(bpdu);
 	}
 	// 0: the reserved multicast addresses that the firmware has the chip trap
-	// or drop (sys/rma.h), from any port and before anything else.
+	// or drop (sys/rma.h), from any port and before anything else. Then the
+	// frame goes the way of any other, for the chip to learn its source where it
+	// learns that of others, and ends in table 2.
 	for (auto &r : RESERVED_MACS) {
 		rma const act = rma_action(core, r);
 		if (act == rma::FORWARD)
@@ -92,8 +97,11 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		flow f = make(TABLE_CLASSIFY, 270);
 		f.has_dst = true;
 		f.dst = {0x01, 0x80, 0xc2, 0x00, 0x00, r.last};
+		f.meta_mask = 1ull << MARK_KEPT;
 		if (act == rma::TRAP)
 			f.actions.push_back({of_action::CONTROLLER});
+		f.actions.push_back({of_action::MARK, MARK_KEPT});
+		f.actions.push_back({of_action::RESUBMIT, TABLE_CLASSIFY});
 		fl.push_back(f);
 	}
 	// 0: with loop detection on, every RLDP probe goes to the chip's RLDP
@@ -196,6 +204,9 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	flow miss = make(TABLE_L2, 0);
 	miss.goto_table = TABLE_FLOOD;
 	fl.push_back(miss);
+	flow kept = make(TABLE_L2, 200);	// no further with what the chip keeps
+	kept.meta = kept.meta_mask = 1ull << MARK_KEPT;
+	fl.push_back(kept);
 
 	// IGMP snoop: with `igmp on` the chip traps IGMP to the CPU, which forwards
 	// it (RTLPlayground #904). Trap IGMP (IP proto 2) to the controller above

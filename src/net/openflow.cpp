@@ -18,6 +18,7 @@ enum : u8 {
 };
 enum : u32 { OFPP_CONTROLLER = 0xfffffffd, OFPP_ANY = 0xffffffff, OFP_NO_BUFFER = 0xffffffff };
 enum : u16 { OFPMP_PORT_DESC = 13, OFPCML_NO_BUFFER = 0xffff };
+enum : u16 { OFPP_IN_PORT = 0xfff8 };		// as Open vSwitch's own actions have it
 static constexpr u8 OFP_VERSION = 4;
 static constexpr size_t OFP_PORT_LEN = 64;
 
@@ -31,7 +32,8 @@ static u32 get32(const u8 *p) { return (u32(get16(p)) << 16) | get16(p + 2); }
 
 // OXM headers (OpenFlow basic class): field << 9 | hasmask << 8 | length
 enum : u32 {
-	OXM_IN_PORT = 0x80000004, OXM_METADATA_W = 0x80000510, OXM_ETH_DST = 0x80000606, OXM_ETH_SRC = 0x80000806,
+	OXM_IN_PORT = 0x80000004, OXM_METADATA = 0x80000408, OXM_METADATA_W = 0x80000510,
+	OXM_ETH_DST = 0x80000606, OXM_ETH_SRC = 0x80000806,
 	OXM_ETH_TYPE = 0x80000a02, OXM_VLAN_VID = 0x80000c02, OXM_VLAN_VID_W = 0x80000d04,
 	OXM_IP_PROTO = 0x80001401, OXM_IPV4_SRC = 0x80001604, OXM_IPV4_DST = 0x80001804, OXM_IPV4_DST_W = 0x80001908,
 };
@@ -88,6 +90,15 @@ static void put_match(std::vector<u8> &m, const flow &f)
 	pad(m, (8 - (4 + o.size()) % 8) % 8);
 }
 
+// The head of an action of Open vSwitch's own
+static void put_nx(std::vector<u8> &m, u16 len, u16 subtype)
+{
+	put16(m, 0xffff);
+	put16(m, len);
+	put32(m, 0x2320);			// its vendor ID (Nicira)
+	put16(m, subtype);
+}
+
 static void put_actions(std::vector<u8> &m, const std::vector<of_action> &acts)
 {
 	for (auto &a : acts) {
@@ -117,6 +128,18 @@ static void put_actions(std::vector<u8> &m, const std::vector<of_action> &acts)
 			put32(m, OXM_VLAN_VID);
 			put16(m, flow::VID_PRESENT | a.arg);
 			pad(m, 6);
+			break;
+		case of_action::RESUBMIT:	// resubmit(,arg)
+			put_nx(m, 16, 14);	// NXAST_RESUBMIT_TABLE
+			put16(m, OFPP_IN_PORT);
+			put8(m, a.arg);
+			pad(m, 3);
+			break;
+		case of_action::MARK:		// load:1->OXM_OF_METADATA[arg]
+			put_nx(m, 24, 7);	// NXAST_REG_LOAD
+			put16(m, a.arg << 6);	// one bit, that one
+			put32(m, OXM_METADATA);
+			put64(m, 1);
 			break;
 		}
 	}

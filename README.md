@@ -224,7 +224,8 @@ beside this checkout. They use this repository's simulator and libraries
   (`test_control.py`) and the early-reset hang model (`test_early_reset.py`).
 - **`tests/flash`** is the flash model's own test, on the host.
 - **`tests/rma`** follows BPDUs, LACP and LLDP frames through the compiled
-  flows, and by the ways around them: forwarded, trapped to the CPU, dropped.
+  flows, and by the ways around them: forwarded, trapped to the CPU, dropped,
+  and their source learned.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 

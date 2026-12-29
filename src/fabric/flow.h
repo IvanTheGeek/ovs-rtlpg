@@ -11,8 +11,10 @@
 #include <vector>
 
 struct of_action {
-	enum type_t { OUTPUT, CONTROLLER, PUSH_VLAN, POP_VLAN, SET_VID } type;
-	u32 arg = 0;		// OUTPUT: OpenFlow port; SET_VID: the VID
+	enum type_t { OUTPUT, CONTROLLER, PUSH_VLAN, POP_VLAN, SET_VID, RESUBMIT, MARK } type;
+	u32 arg = 0;		// OUTPUT: OpenFlow port; SET_VID: the VID;
+				// RESUBMIT: the table to do what it has for the frame, and come back;
+				// MARK: the bit of metadata to set
 };
 
 struct flow {

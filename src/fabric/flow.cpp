@@ -80,6 +80,8 @@ std::string flow::text() const
 		case of_action::PUSH_VLAN: snprintf(b, sizeof b, "push_vlan:0x%04x", act.arg); add(b); break;
 		case of_action::POP_VLAN: add("pop_vlan"); break;
 		case of_action::SET_VID: snprintf(b, sizeof b, "set_field:%u->vlan_vid", VID_PRESENT | act.arg); add(b); break;
+		case of_action::RESUBMIT: add("resubmit(," + std::to_string(act.arg) + ")"); break;
+		case of_action::MARK: add("load:0x1->OXM_OF_METADATA[" + std::to_string(act.arg) + "]"); break;
 		}
 	}
 	if (write_meta_mask) {
