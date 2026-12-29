@@ -174,7 +174,10 @@ limit. A meter that drops a frame ends the whole action list. That is right for
 what a port takes in and for a storm. What one port sends out says nothing about
 the others, so there each output has a `clone` to itself, with the meter in it;
 and of a trunk group, `bundle_load` picks the port first. The CPU's own frames
-pass no meter.
+pass no meter. A port that drops what is over its rate lets 64 KB in at once, as
+the chip does. With flow control, and on the way out, the chip has the sender or
+the frames wait. Nothing can wait here, so a quarter of a second's worth gets
+through at once: with less, TCP doesn't come near the rate.
 
 Still to do (phase 5): mirroring, multicast entries and IGMP, per-port learning
 off, the egress tag mode (`VLAN_PORT_EGR_TAG`), counters from OVS stats.
