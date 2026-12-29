@@ -66,7 +66,7 @@ public:
 	const board &board_info() const { return m_board; }
 	rtl8238b *pse() { return m_pse.get(); }	// the board's PoE controller, if any
 
-	void uart_input(const std::string &s) { m_rx.insert(m_rx.end(), s.begin(), s.end()); }
+	void uart_input(const std::string &s) { if (m_rx.empty()) m_cpu.uart_rx_start(); m_rx.insert(m_rx.end(), s.begin(), s.end()); }
 	bool uart_idle() const { return m_rx.empty(); }
 
 	// A debugger's view (the control socket): xdata as the CPU reads it (the

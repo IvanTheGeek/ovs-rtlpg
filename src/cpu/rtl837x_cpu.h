@@ -38,8 +38,12 @@ public:
 
 	// Feed a received byte; false while the previous one is still unread (RI
 	// set), or came less than a character time ago: a firmware that puts them
-	// into a buffer has as long to empty it as the serial line gives it.
+	// into a buffer has as long to empty it as the serial line gives it. The
+	// first after a pause sets off with uart_rx_start(), and comes in a
+	// character time later, like the others: a firmware that prints its prompt
+	// has that long to get ready for the answer.
 	bool uart_rx(u8 c);
+	void uart_rx_start() { m_rx_last = cycles_total; }
 
 	// The UART at its baud rate. A character is 10 bit-times (start, 8 data,
 	// stop) at the rate the firmware programmed: Timer 2 as the baud generator
@@ -126,7 +130,7 @@ private:
 	bool m_tx_busy = false;
 	u64 m_tx_done = 0;			// cycles_total when TI sets
 	std::deque<std::pair<u64, u8>> m_rxq;	// bytes on the wire, by arrival
-	u64 m_rx_last = 0;			// when the last byte came, or a queued one comes
+	u64 m_rx_last = 0;			// when the last byte came or the next set off, or a queued one comes
 };
 
 #endif
