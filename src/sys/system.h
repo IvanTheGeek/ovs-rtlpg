@@ -21,6 +21,7 @@
 #include "sys/rtl8238b.h"
 #include "sys/bankcheck.h"
 
+#include <chrono>
 #include <cstdio>
 #include <deque>
 #include <memory>
@@ -54,6 +55,7 @@ public:
 	static constexpr int LINK_DOWN = -1;
 	void set_link(unsigned phys_port, int speed);
 	int link(unsigned phys_port) const { return phys_port < 10 ? m_link[phys_port] : LINK_DOWN; }
+	auto link_lost(unsigned phys_port) const { return m_link_lost[phys_port]; }	// when the port last lost one
 
 	// What drives a GPIO input pin (0-63) from outside; pins nobody drives
 	// read 1 (pulled up), so an empty SFP cage reads "no module".
@@ -174,6 +176,7 @@ private:
 	chip_identity const &m_id = m_board.id;
 	u8 m_len[256] = {};
 	int m_link[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+	std::chrono::steady_clock::time_point m_link_lost[10];
 	bool m_int0_pulse = false;
 	bool m_window_off = false;		// bank window unmapped: the flash is busy
 	u64 m_reported_op = ~0ull;		// the operation (its start) last reported

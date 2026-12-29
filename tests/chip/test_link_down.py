@@ -13,7 +13,8 @@ chip forget a port's addresses, too, which is the same code here.
 With --ofp, the test stands in for Open vSwitch, which has flows for each
 address in the table. They go with the link, too, and a frame that was on its
 way to rtlsim when the link went brings none back. OVS also tells of a link
-after the first frame that it brings: that one is learned with the link.
+after the first frame that it brings, up to a second on a busy machine: that one
+is learned with the link.
 The test goes on when rtlsim has taken all that it was sent, not after a time,
 which on a busy machine it could spend standing still.
 """
@@ -23,7 +24,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 from rtlsim_ctl import Sim
 
 P, Q = 4, 5			# physical ports
-A, B, C, S = "02:00:00:00:0a:01", "02:00:00:00:0b:02", "02:00:00:00:0c:03", "02:00:00:00:0d:04"
+A, B, C, D, S = "02:00:00:00:0a:01", "02:00:00:00:0b:02", "02:00:00:00:0c:03", "02:00:00:00:0e:05", "02:00:00:00:0d:04"
 failures = 0
 
 
@@ -108,7 +109,8 @@ class Ovs:
                 (self.flows.discard if body[17] == 4 else self.flows.add)(flow)
 
     def knows(self, mac):
-        return any(bytes.fromhex(mac.replace(":", "")) in f for f in self.flows)
+        """Is there a flow for this address in VLAN 1? Both are in the match, the VLAN after its header"""
+        return any(b"\x80\0\x0c\x02\x10\x01" in f and bytes.fromhex(mac.replace(":", "")) in f for f in self.flows)
 
 
 def switch(rtlsim, path, sock):
@@ -120,21 +122,29 @@ def switch(rtlsim, path, sock):
         ovs = Ovs(sock)
         ovs.sync(ovs.packet_in(P, A), ovs.packet_in(Q, B))
         check((ovs.knows(A), ovs.knows(B)), (True, True), "--ofp: a frame in on each of the ports, and there are flows for both")
-        down, up = (ovs.message(12, struct.pack("!B7x", 2) + ovs.port(P, d)) for d in (1, 0))		# PORT_STATUS
+        down, up, down_q, up_q = (ovs.message(12, struct.pack("!B7x", 2) + ovs.port(p, d)) for p in (P, Q) for d in (1, 0))	# PORT_STATUS
+        time.sleep(0.15)	# at least: it is when a link goes that counts for a frame, not when it came
         ovs.sync(down, ovs.packet_in(P, C))
         check((ovs.knows(A), ovs.knows(B), ovs.knows(C)), (False, True, False),
               "the first port loses its link: its flows go, and a frame that was on its way brings none")
-        time.sleep(0.3)		# at least: rtlsim keeps such a frame for a quarter of a second, in case that its link comes
+        ovs.sync(down_q, ovs.packet_in(Q, D))
+        time.sleep(0.3)		# at least: rtlsim keeps such a frame for a quarter of a second, in case that its link is back
+        ovs.sync(ovs.packet_in(Q, B), ovs.packet_in(P, A))
+        early = ovs.knows(A) or ovs.knows(B)
+        time.sleep(1)		# at least, and less than 10: a busy kernel can take as long for the news
+        ovs.sync(up)
+        check((early, ovs.knows(A), ovs.knows(B), ovs.knows(C)), (False, True, False, False),
+              "a frame comes on each port, and the news of the first one's link 1 s later: learned with that, but not the one from before")
+        ovs.sync(up_q)
+        check((ovs.knows(B), ovs.knows(D)), (True, False), "and the same for the other port's link")
         for _ in range(50):		# until both of these come within that quarter of a second: on a busy machine more can pass between them
             start = time.monotonic()
-            ovs.sync(ovs.packet_in(P, A))
-            early = ovs.knows(A)
+            ovs.sync(down, ovs.packet_in(P, C))
+            early = ovs.knows(C)
             ovs.sync(up)
             if time.monotonic() < start + 0.25:
                 break
-            ovs.sync(down)
-        check((early, ovs.knows(A), ovs.knows(C)), (False, True, False),
-              "a frame comes, and then the news of its link: learned with that, and the frame from before still isn't")
+        check((early, ovs.knows(C)), (False, True), "the link goes, a frame comes, and the link is back at once: learned with that")
     finally:
         p.kill()
         p.wait()

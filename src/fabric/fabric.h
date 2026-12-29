@@ -15,7 +15,9 @@
 #ifndef RTLSIM_FABRIC_H
 #define RTLSIM_FABRIC_H
 
+#include <array>
 #include <chrono>
+#include <map>
 
 #include "fabric/compiler.h"
 #include "net/openflow.h"
@@ -35,17 +37,20 @@ private:
 	std::vector<u32> inputs() const;
 
 	// A frame from an unknown source on a port without a link. OVS tells of a
-	// link after the first frame that it brings, 1 ms or up to 16 on a busy
-	// machine, so the address is learned once it does. Or the link just went,
-	// and OVS still had the frame: then no link comes, and it is forgotten.
+	// link after the first frame that it brings: 1 ms or up to 16 on a busy
+	// machine, and up to 862 when the kernel had much else to do with network
+	// interfaces. So the address is kept for 10 s, and learned once the link is
+	// there. Or the link just went, and OVS still had the frame, for 40 ms at
+	// most on a busy machine. What comes within 100 ms of that is kept for 250 ms
+	// only, in case that the cable is back at once.
 	struct early {
-		std::chrono::steady_clock::time_point at;
 		unsigned port;
 		u16 vid;
-		u8 mac[6];
+		std::array<u8, 6> mac;
+		auto operator<=>(const early &) const = default;
 	};
 	void learn(const early &e);
-	std::vector<early> m_early;
+	std::map<early, std::chrono::steady_clock::time_point> m_early;	// kept until when
 
 	rtl837x_system &m_sys;
 	of_controller &m_of;
