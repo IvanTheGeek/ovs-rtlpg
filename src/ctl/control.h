@@ -73,7 +73,9 @@
 //   nic capture read                  ok <n>, then "<t> <port> <hex>" per frame sent
 //       out of a port with a link (the --link ones, and link up): the CPU's,
 //       and the loop detection's probes (sys/rldp.h)
-//   link <port> up [<speed>] | down   ok (physical port 0-9; speed as --link, 1g)
+//   link <port> up [<speed>] | down   ok (physical port 0-9; speed as --link, 1g).
+//       The addresses learned on the port go when it loses its link or gets
+//       another speed
 //   checks                            ok <n>, then "<t> <kind> <text>": everything
 //       the model found since the start, t when it found it (kinds:
 //       unmodelled, bank-ret, uart-lost, bank, flash-busy, early-reset,
