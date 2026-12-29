@@ -149,8 +149,13 @@ A pure function of the register file, the tables and the board
 (ovs-ofctl-like text, `rtlsim --print-flows`); golden tests check the text
 for firmware configurations without OVS (rtlpg-tests's `fabric/`). The controller
 installs only the difference to what is installed (adds, strict deletes);
-the plan was an OpenFlow bundle with replace-flows semantics, and that can
-come back if a half-applied update ever shows.
+the plan was an OpenFlow bundle with replace-flows semantics, and that should
+come back: a half-applied update does show. The flood rules match on the
+isolation mask, which leaves out the ports that aren't forwarding. So when one
+port's state changes, the old rule goes before the new one comes, and what is
+flooded in between is lost on all ports: 260 of 164,000 frames in 640 such
+changes, with eight switches running at once. What a copied port sends gets
+lost in the same way while a mirror is switched on or off, more rarely.
 
 Built:
 | Table | Job | From |
