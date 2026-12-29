@@ -33,6 +33,11 @@
 //   sender wait at these points, by PAUSE frames, and nothing is lost;
 // - what a port is to send out over its rate waits, after 32 KB at once.
 //
+// Registers that no firmware writes hold these amounts, and read the same there
+// for every port: where the way in shuts (0x4c3c + 8 * port, 64 KB) and opens
+// again (0x4c40 + 8 * port, 32 KB), and how much goes out at once (0x1c38 +
+// 0x400 * port, 32 KB). They aren't followed here.
+//
 // Other than on the chip:
 // - Open vSwitch doesn't count the check sequence, so up to 7 % more gets
 //   through when the frames are short;
