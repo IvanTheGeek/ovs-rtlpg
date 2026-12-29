@@ -3,7 +3,7 @@
 
     tests/chip/test_link_down.py [--rtlsim build/rtlsim]
 
-The image sets the switch up, with a static address on a port, and idles.
+The image sets the switch up, with a static address on a port, says so and idles.
 Under --control, frames teach the L2 table more of them there and on another
 port. Then the first port loses its link, or gets another speed, for which a
 real link goes and comes back: what was learned there is gone, and nothing
@@ -18,8 +18,10 @@ after the first frame that it brings: that one is learned with the link.
 With the two ports as a trunk group, one link less costs no flow, and that
 frame is learned. The host behind it is then known on both ports again as soon
 as it sends something through the other.
+The test goes on when rtlsim has taken all that it was sent, not after a time,
+which on a busy machine it could spend standing still.
 """
-import argparse, os, socket, struct, subprocess, sys, tempfile, time
+import argparse, os, select, socket, struct, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 from rtlsim_ctl import Sim
@@ -49,7 +51,7 @@ def image(path, group=0):
             (0x5cb0, 0), *zip((0x5cb8, 0x5cbc, 0x5cc0), entry), (0x5cac, 4 << 8 | 3)]		# S, static, on P
     with open(path, "wb") as f:
         f.write(b"\x00\x40" + b"".join(bytes((0x75, s, v)) for r in regs for s, v in reg(*r))		# mov s,#v
-                + b"\x00\x80\xfd")		# and round a nop: to itself would halt
+                + b"\x75\x99." + b"\x00\x80\xfd")		# a dot out of the UART, and round a nop: to itself would halt
 
 
 def frame(mac, tag=b""):
@@ -59,12 +61,12 @@ def frame(mac, tag=b""):
 class Ovs:
     """The switch's end of an OpenFlow 1.3 connection: its ports P and Q, the frames it hands up, and rtlsim's flows"""
 
-    def __init__(self, path, p):
+    def __init__(self, path):
         self.sock = socket.socket(socket.AF_UNIX)
-        while self.sock.connect_ex(path) and p.poll() is None:
-            time.sleep(0.01)
+        self.sock.settimeout(60)
+        self.sock.connect(path)
         self.buf, self.flows = b"", {}
-        self.sock.sendall(self.message(0))
+        self.sync(self.message(0))
 
     @staticmethod
     def message(kind, body=b"", xid=1):
@@ -80,27 +82,42 @@ class Ovs:
         f = frame(mac, b"\x81\x00\x00\x01")
         return self.message(10, struct.pack("!IHBBQ", 0xffffffff, len(f), 1, 1, 0) + struct.pack("!HHII4x2x", 1, 12, 0x80000004, p + 1) + f)
 
-    def run(self, seconds):
-        end = time.monotonic() + seconds
-        while (left := end - time.monotonic()) > 0:
-            self.sock.settimeout(left)
-            try:
-                self.buf += self.sock.recv(65536)
-            except TimeoutError:
+    def sync(self, *messages):
+        """Send these, and answer rtlsim until it has nothing more to say. It installs flows once it has read what is there, so they come
+        after its reply to an echo request that it read with the messages: only when it was silent for two of those is that all"""
+        self.sock.sendall(b"".join(messages))
+        quiet = 0
+        for _ in range(50):		# far more than it takes; for a fault that keeps it talking
+            self.sock.sendall(self.message(2))
+            quiet = quiet + 1 if self.take() else 0
+            if quiet == 2:
                 break
-            while len(self.buf) >= 8 and len(self.buf) >= (n := int.from_bytes(self.buf[2:4], "big")):
-                kind, xid, body, self.buf = self.buf[1], int.from_bytes(self.buf[4:8], "big"), self.buf[8:n], self.buf[n:]
-                if kind == 18 and body[:2] == b"\0\x0d":		# MULTIPART_REQUEST, PORT_DESC
-                    self.sock.sendall(self.message(19, struct.pack("!HH4x", 13, 0) + self.port(P, 0) + self.port(Q, 0), xid))
-                elif kind == 14 and body[17] != 3:		# FLOW_MOD: table, priority and match name a flow
-                    flow = body[16:17] + body[22:24] + body[40:40 + int.from_bytes(body[42:44], "big")]
-                    if body[17] == 0:		# an add: its cookie, and OFPFF_SEND_FLOW_REM
-                        self.flows[flow] = body[:8], body[37] & 1
-                    elif flow in self.flows:		# a strict delete, which OVS reports as it does ageing: FLOW_REMOVED, OFPRR_DELETE
-                        cookie, tell = self.flows.pop(flow)
-                        if tell:
-                            match = flow[3:] + bytes(-(len(flow) - 3) % 8)
-                            self.sock.sendall(self.message(11, cookie + flow[1:3] + b"\2" + flow[:1] + bytes(28) + match))
+
+    def take(self):
+        """Take what it sends, up to its ECHO_REPLY. Is that all there was?"""
+        n = 0
+        while True:
+            while len(self.buf) < 8 or len(self.buf) < int.from_bytes(self.buf[2:4], "big"):
+                got = self.sock.recv(65536)
+                if not got:
+                    raise RuntimeError("rtlsim closed the connection")
+                self.buf += got
+            size = int.from_bytes(self.buf[2:4], "big")
+            kind, xid, body, self.buf = self.buf[1], int.from_bytes(self.buf[4:8], "big"), self.buf[8:size], self.buf[size:]
+            if kind == 3:
+                return not n
+            n += 1
+            if kind == 18 and body[:2] == b"\0\x0d":		# MULTIPART_REQUEST, PORT_DESC
+                self.sock.sendall(self.message(19, struct.pack("!HH4x", 13, 0) + self.port(P, 0) + self.port(Q, 0), xid))
+            elif kind == 14 and body[17] != 3:		# FLOW_MOD: table, priority and match name a flow
+                flow = body[16:17] + body[22:24] + body[40:40 + int.from_bytes(body[42:44], "big")]
+                if body[17] == 0:		# an add: its cookie, and OFPFF_SEND_FLOW_REM
+                    self.flows[flow] = body[:8], body[37] & 1
+                elif flow in self.flows:		# a strict delete, which OVS reports as it does ageing: FLOW_REMOVED, OFPRR_DELETE
+                    cookie, tell = self.flows.pop(flow)
+                    if tell:
+                        match = flow[3:] + bytes(-(len(flow) - 3) % 8)
+                        self.sock.sendall(self.message(11, cookie + flow[1:3] + b"\2" + flow[:1] + bytes(28) + match))
 
     def knows(self, mac):
         return any(bytes.fromhex(mac.replace(":", "")) in f for f in self.flows)
@@ -114,48 +131,44 @@ class Ovs:
 
 def switch(rtlsim, path, sock, group=False):
     p = subprocess.Popen([rtlsim, "--image", path, "--ofp", sock, "--cycles", "0", "--quiet"], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
-        ovs = Ovs(sock, p)
-        ovs.run(0.4)
-        ovs.sock.sendall(ovs.packet_in(P, A) + ovs.packet_in(Q, B))
-        ovs.run(0.4)
+        if not select.select([p.stdout], [], [], 60)[0] or p.stdout.read(1) != b".":
+            raise RuntimeError("the image doesn't say that the switch is set up")
+        ovs = Ovs(sock)
+        ovs.sync(ovs.packet_in(P, A), ovs.packet_in(Q, B))
         check((ovs.knows(A), ovs.knows(B)), (True, True), "--ofp: a frame in on each of the ports, and there are flows for both")
         down, up = (ovs.message(12, struct.pack("!B7x", 2) + ovs.port(P, d)) for d in (1, 0))		# PORT_STATUS
         if group:
             was = ovs.only_on(A)
-            ovs.sock.sendall(down + ovs.packet_in(P, C))
-            ovs.run(0.4)
+            ovs.sync(down, ovs.packet_in(P, C))
             check([ovs.knows(m) for m in (A, B, C)], [True, True, True],
                   "the two as a trunk group, the first loses its link: no flow goes, and the frame that was on its way brings one")
             check((was, ovs.only_on(A), ovs.only_on(B)), (None, P, None),
                   "the first port's address was known on both ports, and is now on that one alone, the other's still on both")
-            ovs.sock.sendall(up)
-            ovs.run(0.4)
+            ovs.sync(up)
             back = ovs.only_on(A)
-            ovs.sock.sendall(down)
-            ovs.run(0.4)
+            ovs.sync(down)
             check((back, ovs.only_on(A)), (None, P), "the first port's link comes back: known on both again, and once more not")
-            ovs.sock.sendall(ovs.packet_in(Q, A))
-            ovs.run(0.4)
+            ovs.sync(ovs.packet_in(Q, A))
             check((ovs.only_on(A), ovs.only_on(C)), (None, P), "a frame from it, in on the other port: known on both again")
-            ovs.sock.sendall(ovs.message(12, struct.pack("!B7x", 2) + ovs.port(Q, 1)) + ovs.packet_in(Q, D))
-            ovs.run(0.05)
-            ovs.sock.sendall(up)
-            ovs.run(0.4)
+            ovs.sync(ovs.message(12, struct.pack("!B7x", 2) + ovs.port(Q, 1)), ovs.packet_in(Q, D), up)
             check([ovs.knows(m) for m in (A, B, C, D)], [False] * 4,
                   "the other port loses its link, too: every flow goes, and a frame that was on its way brings none, "
                   "though the first port's link is back at once")
             return
-        ovs.sock.sendall(down + ovs.packet_in(P, C))
-        ovs.run(0.4)
+        ovs.sync(down, ovs.packet_in(P, C))
         check((ovs.knows(A), ovs.knows(B), ovs.knows(C)), (False, True, False),
               "the first port loses its link: its flows go, and a frame that was on its way brings none")
-        ovs.sock.sendall(ovs.packet_in(P, A))
-        ovs.run(0.05)
-        early = ovs.knows(A)
-        ovs.sock.sendall(up)
-        ovs.run(0.3)
+        time.sleep(0.3)		# at least: rtlsim keeps such a frame for a quarter of a second, in case that its link comes
+        for _ in range(50):		# until both of these come within that quarter of a second: on a busy machine more can pass between them
+            start = time.monotonic()
+            ovs.sync(ovs.packet_in(P, A))
+            early = ovs.knows(A)
+            ovs.sync(up)
+            if time.monotonic() < start + 0.25:
+                break
+            ovs.sync(down)
         check((early, ovs.knows(A), ovs.knows(C)), (False, True, False),
               "a frame comes, and then the news of its link: learned with that, and the frame from before still isn't")
     finally:
