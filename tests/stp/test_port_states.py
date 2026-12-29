@@ -19,18 +19,22 @@ does the same:
   forwarding or learning, and else not; nor where the port takes no frame with
   such a tag. From a known sender there is no copy for that anymore, and one
   that was known at another port is learned here;
-- each port has a state of its own.
+- each port has a state of its own;
+- a port that is learning does so with what else a firmware sets: as one of a
+  trunk group, within what it may take in, with its frames copied to a mirror
+  port, and with groups looked up by IP and IGMP trapped.
 
 --control's nic inject teaches the L2 table on the same ports.
 """
 import argparse, os, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
-from flows import BOARD, CPU, LOOP, PORTS, SWITCH, compiled, follow, sfrs, write_image
+from flows import BOARD, CPU, LOOP, PORTS, SWITCH, compiled, follow, limits, sfrs, write_image
 from rtlsim_ctl import Sim
 
 P, Q = 4, 5			# physical: the port whose state changes, and another
 STATES, INGRESS, VLAN_CTRL, VLAN_FILTER = 0x5310, 0x4e10, 0x4e14, 0x4e18
+TRUNK, LIMIT_IN, MIRROR, COPIED, LOOKUP, IGMP = 0x4f38, 0x4c18, 0x6048, 0x604c, 0x5350, 0x52a0
 NAMES = "disabled", "blocking", "learning", "forwarding"
 STRANGER, AT_P, AT_Q, SWITCHS = "02:00:00:00:00:01", "02:00:00:00:0a:04", "02:00:00:00:0b:05", "02:00:00:00:0c:09"
 ALL, BPDU = "ff:ff:ff:ff:ff:ff", "01:80:c2:00:00:00"
@@ -65,15 +69,16 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rtlsim-stp-") as d:
         image = os.path.join(d, "regs.bin")
 
-        def switch(some, regs={}):
+        def switch(some, regs={}, more=()):
             """What its flows do with a frame, with three addresses known: where it goes, as a set if nobody gets it twice, and the VLANs in which its sender is learned"""
             flows = compiled(a.rtlsim, image, [*{**SWITCH, STATES: states(some), **regs}.items(),
-                                               *entry(AT_P, P), *entry(AT_Q, Q), *entry(SWITCHS, CPU)])
+                                               *entry(AT_P, P), *entry(AT_Q, Q), *entry(SWITCHS, CPU), *more])
 
-            def way(port, dst, vid=None, src=STRANGER):
-                got = follow(flows, port, dst, vid, src=src)
+            def way(port, dst, vid=None, src=STRANGER, **frame):
+                got = follow(flows, port, dst, vid, src=src, **frame)
                 to = [x for x in got if x[0] != "learn"]
                 return set(to) if len(to) == len(set(to)) else to, [v for who, v in got if who == "learn"]
+            way.flows = flows
             return way
 
         def everybody(but):
@@ -112,6 +117,20 @@ def main():
         got = {p: (switch({p: 2})(p, ALL), sorted(who for who, _ in switch({p: 2})(p % 6 + 3, ALL)[0] if who != "cpu")) for p in PORTS}
         want = {p: ((set(), [1]), [q for q in PORTS if q not in (p, p % 6 + 3)]) for p in PORTS}
         check(got == want, f"each of the ports in turn is learning: it learns, and the others go on without it {'' if got == want else got}")
+
+        way = switch({P: 2, Q: 2}, {TRUNK: 1 << P | 1 << Q})
+        got = [way(p, ALL, src=src) for p in (P, Q) for src in (STRANGER, AT_P, AT_Q)], way(3, ALL)[0]
+        check(got == ([(set(), [1]), (set(), []), (set(), [])] * 2, everybody([3, P, Q])),
+              f"a trunk group that is learning: what comes in on either port goes nowhere, and is learned unless it is known on one of the two; nothing leaves there {got}")
+        got = limits(switch({P: 2}, {LIMIT_IN + 4 * P: 1 << 20 | 64}).flows, P, ALL)
+        check(got == {"learn": [101 + P]}, f"a port that is learning and has a limit on what it takes in: that comes first, once, and then the switch learns {got}")
+        got = switch({P: 2}, {MIRROR: 8 << 1 | 1, COPIED: 1 << 16 + P})(P, ALL)
+        check(got == ({(8, None)}, [1]), f"one that is copied to a mirror port: that gets what came in, once, and nobody else does {got}")
+        group = sum(1 << p for p in (Q, 7))
+        way = switch({P: 2}, {LOOKUP: 8, **{IGMP + 4 * p: 0x2a for p in range(10)}}, [(0x5cb8, 0), (0x5cbc, (group & 3) << 30 | 0x1f010203), (0x5cc0, group >> 2), (0x5cac, 4 << 8 | 3)])
+        got = [way(p, "01:00:5e:01:02:03", ip="239.1.2.3") for p in (P, 3)] + [way(p, "01:00:5e:00:00:16", dl_type="0x0800", nw_proto="2") for p in (P, 3)]
+        check(got == [(set(), [1]), ({(Q, None), (7, None)}, [1]), (set(), [1]), ({("cpu", None)}, [1])],
+              f"a stream to a group in the table and an IGMP report: from a port that is learning nowhere, but the switch learns; from another to the group, and to the CPU {got}")
 
         write_image(image, {}, LOOP)
         with Sim(image, board=BOARD, rtlsim=a.rtlsim, args=["--quiet"]) as sim:
