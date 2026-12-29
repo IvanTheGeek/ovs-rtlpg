@@ -46,9 +46,10 @@ Several switches, cabled to each other (DESIGN.md, "Topology file"):
 A cable is a veth pair, one end a --port of each switch, so pulling it
 (`link a.4 down`) takes the carrier from both. Each switch gets its own
 namespace and OVS, as with one; switches on the same board file get
-distinct chip UUIDs (so distinct MACs). The switches run the firmware's
-own config: an address for each is the firmware's business, set on its
-console. The consoles share this terminal: output is prefixed with the
+distinct chip UUIDs (so distinct MACs, and not in the last digit alone,
+where the firmware's BPDUs have the port's number). The switches run the
+firmware's own config: an address for each is the firmware's business, set
+on its console. The consoles share this terminal: output is prefixed with the
 switch's name, and a line `NAME CMD` goes to that switch's console;
 `link A.F up|down` pulls or replugs a cable; `NAME` alone picks the switch
 that unprefixed lines go to. As a library: Net(image, topo).start(ready,
@@ -171,7 +172,8 @@ class Net:
             board = sw.get("board", DEFAULT_BOARD)
             b = json.load(open(board))
             if i:	# a chip of its own (the chip's UUID: its MAC is derived from it)
-                b["uuid"] = hex(int(b.get("uuid", "0"), 16) ^ (i << 8))
+                # From bit 12 on: bits 8 to 11 are the MAC's last digit, where the firmware's BPDUs have the port
+                b["uuid"] = hex(int(b.get("uuid", "0"), 16) ^ (i << 12))
                 for p in b["ports"]:	# a module's path is relative to the board file, which moves
                     if (p.get("sfp") or {}).get("module"):
                         p["sfp"]["module"] = os.path.join(os.path.dirname(os.path.abspath(board)), p["sfp"]["module"])

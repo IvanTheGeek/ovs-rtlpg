@@ -122,9 +122,11 @@ is the self-contained artifact: no host OVS, namespaces or privileges.
 The firmware carries its own port map and pin assignments; the board file
 describes what is actually on the board, so a wrong one misbehaves as it would
 on silicon. `--board FILE` (`src/sys/board.h`) gives the chip type, revision,
-UUID and lot number (which set the default MAC and the loop-detection ID: a
-UUID of its own for each switch on one network), the flash chip, the front
-ports, and the SFP cages (slot, detect/LOS pins, I2C pins) and their modules.
+UUID and lot number (which set the default MAC and the loop-detection ID), the
+flash chip, the front ports, and the SFP cages (slot, detect/LOS pins, I2C
+pins) and their modules. Each switch on one network needs a UUID of its own,
+different in more than the sixth digit: that one becomes the MAC's last, where
+the firmware's BPDUs have a port's number.
 `tools/mkboard.py` drafts a file from RTLPlayground's machine sources;
 `boards/` has a draft for each of its machines, with the flash size filled in
 where the source omits it. The built-in default is the SWTG024AS
@@ -241,8 +243,8 @@ new, the VM booting it) are in [rtlpg-tests](https://github.com/sirmick/rtlpg-te
 beside this checkout. They use this repository's simulator and libraries
 (`build/rtlsim`, `boards/`, `tools/` with `simconsole.py` and `rtlswitch.py`, `tests/rtlsim_ctl.py`).
 
-- **`tests/topo`** has `rtlswitch.py` read a topology: a board's module, and
-  the cables' names.
+- **`tests/topo`** has `rtlswitch.py` read a topology: a board's module, the
+  cables' names, and the switches' addresses.
 - **`tests/isa`** builds each program with SDCC (small/medium/large/stack-auto)
   and compares rtlsim's output with the host build's.
 - **`tests/nic`** floods `--nic` with frames: the firmware's clock doesn't
