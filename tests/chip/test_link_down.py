@@ -25,6 +25,7 @@ from rtlsim_ctl import Sim
 
 P, Q = 4, 5			# physical ports
 A, B, C, D, S = "02:00:00:00:0a:01", "02:00:00:00:0b:02", "02:00:00:00:0c:03", "02:00:00:00:0e:05", "02:00:00:00:0d:04"
+E = "02:00:00:00:0f:06"
 failures = 0
 
 
@@ -72,9 +73,9 @@ class Ovs:
         """struct ofp_port: down is OFPPC_PORT_DOWN, and OFPPS_LINK_DOWN with it"""
         return struct.pack("!I4x6s2x16sII24x", p + 1, bytes((2, 0, 0, 0, 0, p)), b"port", down, down)
 
-    def packet_in(self, p, mac):
-        """What table 1, for learning, hands up: tagged for VLAN 1"""
-        f = frame(mac, b"\x81\x00\x00\x01")
+    def packet_in(self, p, mac, vid=1):
+        """What table 1, for learning, hands up: tagged for its VLAN"""
+        f = frame(mac, b"\x81\x00" + vid.to_bytes(2, "big"))
         return self.message(10, struct.pack("!IHBBQ", 0xffffffff, len(f), 1, 1, 0) + struct.pack("!HHII4x2x", 1, 12, 0x80000004, p + 1) + f)
 
     def sync(self, *messages):
@@ -108,9 +109,9 @@ class Ovs:
                 flow = body[16:17] + body[22:24] + body[40:40 + int.from_bytes(body[42:44], "big")]
                 (self.flows.discard if body[17] == 4 else self.flows.add)(flow)
 
-    def knows(self, mac):
-        """Is there a flow for this address in VLAN 1? Both are in the match, the VLAN after its header"""
-        return any(b"\x80\0\x0c\x02\x10\x01" in f and bytes.fromhex(mac.replace(":", "")) in f for f in self.flows)
+    def knows(self, mac, vid=1):
+        """Is there a flow for this address in the VLAN? Both are in the match, the VLAN after its header"""
+        return any(b"\x80\0\x0c\x02" + (0x1000 | vid).to_bytes(2, "big") in f and bytes.fromhex(mac.replace(":", "")) in f for f in self.flows)
 
 
 def switch(rtlsim, path, sock):
@@ -129,12 +130,13 @@ def switch(rtlsim, path, sock):
               "the first port loses its link: its flows go, and a frame that was on its way brings none")
         ovs.sync(down_q, ovs.packet_in(Q, D))
         time.sleep(0.3)		# at least: rtlsim keeps such a frame for a quarter of a second, in case that its link is back
-        ovs.sync(ovs.packet_in(Q, B), ovs.packet_in(P, A))
-        early = ovs.knows(A) or ovs.knows(B)
+        ovs.sync(ovs.packet_in(Q, B), ovs.packet_in(P, A), ovs.packet_in(P, A, 2), ovs.packet_in(P, E))
+        early = ovs.knows(A) or ovs.knows(B) or ovs.knows(A, 2) or ovs.knows(E)
         time.sleep(1)		# at least, and less than 10: a busy kernel can take as long for the news
         ovs.sync(up)
         check((early, ovs.knows(A), ovs.knows(B), ovs.knows(C)), (False, True, False, False),
               "a frame comes on each port, and the news of the first one's link 1 s later: learned with that, but not the one from before")
+        check((ovs.knows(A, 2), ovs.knows(E)), (True, True), "and so are two more that came there: of the same address in another VLAN, and of another")
         ovs.sync(up_q)
         check((ovs.knows(B), ovs.knows(D)), (True, False), "and the same for the other port's link")
         for _ in range(50):		# until both of these come within that quarter of a second: on a busy machine more can pass between them
