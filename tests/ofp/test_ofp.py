@@ -19,7 +19,7 @@ or someone deleted it. Then its next frame has it learned again.
 import argparse, os, socket, struct, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-HELLO, ECHO_REQUEST, ECHO_REPLY, PACKET_IN, FLOW_REMOVED, FLOW_MOD = 0, 2, 3, 10, 11, 14
+HELLO, ECHO_REQUEST, ECHO_REPLY, PACKET_IN, FLOW_REMOVED, FLOW_MOD, BARRIER_REQUEST = 0, 2, 3, 10, 11, 14, 20
 ADD = 0						# a FLOW_MOD's command; the others here delete
 IDLE_TIMEOUT, DELETE = 0, 2			# a FLOW_REMOVED's reason
 IN_PORT = 0x80000004				# its OXM header
@@ -36,10 +36,11 @@ def check(cond, msg):
 
 
 class Switch:
-    """The switch's end of an OpenFlow 1.3 connection. flows: (table, priority, match) -> cookie"""
+    """The switch's end of an OpenFlow 1.3 connection. flows: (table, priority, match) -> cookie; compiles: how often
+    rtlsim has compiled them and sent what is new, which it ends with a BARRIER_REQUEST"""
 
     def __init__(self, path):
-        self.flows, self.buf = {}, b""
+        self.flows, self.buf, self.compiles = {}, b"", 0
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.settimeout(10)
         self.sock.connect(path)
@@ -73,6 +74,7 @@ class Switch:
                 return
             if kind == FLOW_MOD:
                 self.flow_mod(body)
+            self.compiles += kind == BARRIER_REQUEST
 
     def flow_mod(self, b):
         table, command, _, _, priority = struct.unpack_from("!BBHHH", b, 16)
@@ -96,15 +98,15 @@ class Switch:
         return next((f, c) for f, c in self.flows.items() if f[0] == LEARN and mac in f[2])
 
     def burst(self, port, macs):
-        """A frame from each, all in one go. Returns how long rtlsim took over them, in seconds."""
+        """A frame from each, all in one go. Returns how often rtlsim compiled its flows for them."""
+        before = self.compiles
         data = b"".join(self.packet_in(port, m) for m in macs) + self.message(ECHO_REQUEST)
-        start = time.monotonic()
         t = threading.Thread(target=self.sock.sendall, args=(data,))	# rtlsim answers while it reads
         t.start()
         self.take()
         t.join()
         self.sync()
-        return time.monotonic() - start
+        return self.compiles - before
 
     def notice(self, flow_cookie, reason):
         """OVS's notice that a flow went, whatever is in the table by now"""
@@ -173,9 +175,9 @@ def main():
                   "a learn flow deleted by hand: its host is aged out, and learned again from its next frame")
 
             many = [bytes((2, 0, 0, 1, i >> 8, i & 0xff)) for i in range(1000)]	# all fit the L2 table's buckets
-            took = sw.burst(P, many)
+            times = sw.burst(P, many)
             macs = b"".join(f[2] for f in sw.flows if f[0] == LEARN)
-            check(all(m in macs for m in many) and took < 0.5, f"{len(many)} new hosts at once: all learned, in {took:.2f} s")
+            check(all(m in macs for m in many) and 0 < times < 50, f"{len(many)} new hosts at once: all learned, with {times} compiles")
         finally:
             p.terminate()
             p.wait()
