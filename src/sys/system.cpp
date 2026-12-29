@@ -357,6 +357,8 @@ int rtl837x_system::link(unsigned p) const
 
 void rtl837x_system::link_changed(unsigned phys_port, bool was)
 {
+	if (link(phys_port) == LINK_DOWN)
+		m_link_lost[phys_port] = std::chrono::steady_clock::now();
 	// what its trunk group learned goes with the last link, for another speed, too: the link goes in between
 	u16 const group = trunk_ports(m_core, phys_port);
 	if (was && !(links() & group & ~(1u << phys_port)))

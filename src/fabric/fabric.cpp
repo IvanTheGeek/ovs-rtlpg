@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+using namespace std::chrono_literals;
+
 // The registers compile_flows() reads: ingress frame types, VLAN control,
 // ingress filter, PVIDs (0x4e1c-0x4e2c), isolation (0x50c0-0x50e4), the
 // per-port IGMP config (0x52a0-0x52c4, ports 0-9) that `igmp on/off` toggles,
@@ -45,12 +47,13 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 		}
 		if (n < 18 || f[12] != 0x81 || f[13] != 0x00)
 			return;		// table 0 tags every frame it passes on
-		early e{std::chrono::steady_clock::now(), port, u16(((f[14] << 8) | f[15]) & 0xfff), {}};
-		std::copy(f + 6, f + 12, e.mac);
-		if (m_sys.links() & trunk_ports(m_sys.core(), port))
+		early e{port, u16(((f[14] << 8) | f[15]) & 0xfff), {}};
+		std::copy(f + 6, f + 12, e.mac.begin());
+		if (!(m_sys.links() & trunk_ports(m_sys.core(), port))) {
+			auto const now = std::chrono::steady_clock::now();
+			m_early[e] = now + (now - m_sys.link_lost(port) < 100ms ? 250ms : 10000ms);
+		} else
 			learn(e);
-		else
-			m_early.push_back(e);
 	};
 	m_of.flow_removed = [this](const flow &fl) {
 		if (fl.table != TABLE_LEARN || !fl.has_src)
@@ -80,7 +83,7 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 
 void fabric::learn(const early &e)
 {
-	if (!m_sys.tables().learn(e.mac, e.vid, e.port))
+	if (!m_sys.tables().learn(e.mac.data(), e.vid, e.port))
 		return;
 	learned++;
 	if (trace)
@@ -94,10 +97,11 @@ void fabric::tick()
 	m_rldp.tick();
 	if (m_early.empty())
 		return;
-	auto const old = std::chrono::steady_clock::now() - std::chrono::milliseconds(250);
-	std::erase_if(m_early, [&](const early &e) {
+	auto const now = std::chrono::steady_clock::now();
+	std::erase_if(m_early, [&](auto const &kept) {
+		auto const &[e, until] = kept;
 		if (m_sys.link(e.port) == rtl837x_system::LINK_DOWN)
-			return e.at < old;
+			return until < now;
 		learn(e);
 		return true;
 	});

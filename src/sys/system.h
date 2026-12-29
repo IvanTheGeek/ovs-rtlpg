@@ -21,6 +21,7 @@
 #include "sys/rtl8238b.h"
 #include "sys/bankcheck.h"
 
+#include <chrono>
 #include <cstdio>
 #include <deque>
 #include <memory>
@@ -61,6 +62,7 @@ public:
 	static constexpr int LINK_DOWN = -1, HALF = 8;
 	void set_link(unsigned phys_port, int speed);
 	int link(unsigned phys_port) const;
+	auto link_lost(unsigned phys_port) const { return m_link_lost[phys_port]; }	// when the port last lost one
 	u16 links() const;		// the ports that have one, bit n physical port n
 	u16 linked() const;		// ... or are in a trunk group with one that has
 	bool phy_down(unsigned phys_port) const { return (m_copper >> phys_port & 1) && !(m_offer[phys_port] & m_other[phys_port]); }
@@ -196,6 +198,7 @@ private:
 	void negotiate(u8 phy);
 	void phy_status(u8 phy);
 	void link_changed(unsigned phys_port, bool was);	// was: it had one before
+	std::chrono::steady_clock::time_point m_link_lost[10];
 	bool m_int0_pulse = false;
 	bool m_window_off = false;		// bank window unmapped: the flash is busy
 	u64 m_reported_op = ~0ull;		// the operation (its start) last reported
