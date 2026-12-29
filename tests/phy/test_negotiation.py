@@ -23,7 +23,7 @@ duplex do, and reads the link and what the other end offers. Then:
   down on the switch, as if it was switched off, and up again after that.
 """
 import argparse, json, os, subprocess, sys, tempfile
-from test_port_off import BOARD, BROADCAST, CAGE, CHANGED, HERE, P, Q, SPEEDS, SWITCH, UP, Ovs, code, reg_write, wait
+from test_port_off import BOARD, BROADCAST, CAGE, CHANGED, HERE, P, Q, SPEEDS, SWITCH, UP, code, port_mods, reg_write, write_image
 from rtlsim_ctl import Sim, SimError
 
 ABILITIES = ("10h", "10f", "100h", "100f", "1000f", "2500f", "5000f", "10000f")
@@ -99,14 +99,10 @@ def main():
     a = ap.parse_args()
     with tempfile.TemporaryDirectory(prefix="rtlsim-phy-") as d:
         image = os.path.join(d, "phy.bin")
-
-        def write_image(program):
-            with open(image, "wb") as f:
-                f.write(b"\x00\x40" + program)
+        write_image(image, b"", code(port_speed(P, "2500")), code(port_speed(P, "auto")))
 
         def start(board=BOARD):
-            return Sim(image, board=board, rtlsim=a.rtlsim, args=["--quiet"])
-        write_image(b"\x00\x80\xfd")		# nop, sjmp to the nop
+            return Sim(image, board=board, rtlsim=a.rtlsim, args=["--quiet"])		# the image isn't told to run
         with start() as sim:
             b = Bench(sim, P)
             for r in SWITCH.items():
@@ -237,22 +233,11 @@ def main():
         r = subprocess.run([a.rtlsim, "--image", image, "--board", ten, "--cycles", "1"], capture_output=True, text=True)
         check(r.returncode == 1 and '"speed" is "2g5" or "10g"' in r.stderr, f"a board file with another speed is refused: {r.stderr.strip()}")
 
-        # the image sets port P to 2.5G only and back, for 0.3 s each; the other end does 1G, or 2.5G
-        sock = os.path.join(d, "s")
-        write_image((loop := code(port_speed(P, "2500")) + wait(300) + code(port_speed(P, "auto")) + wait(300)) + bytes((0x80, 256 - len(loop) - 2)))
-        for args, what, want in (([], "1G", True), (["--link", f"{P}=2g5"], "2.5G", False)):
-            with subprocess.Popen([a.rtlsim, "--image", image, "--board", BOARD, "--cycles", "0", "--quiet", "--ofp", sock, *args],
-                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as p:
-                ovs = Ovs(sock, p, ())
-                try:
-                    ovs.run(1.6)
-                finally:
-                    p.terminate()
-                    p.wait()
-            ups = [down for q, down in ovs.asked if q == P]
-            check({q for q, _ in ovs.asked} == ({P} if want else set()) and (not want or ups[:3] == [True, False, True]),
-                  f"--ofp, the port set to 2.5G and back, the other end up to {what}: the switch is asked to take it down "
-                  + ("and up in turn" if want else "at no time") + f" {ovs.asked}")
+        took = [[(P, True)], [(P, False)]]
+        for args, what, want in (([], "1G: the switch is asked to take it down and up in turn", [[], *took, *took]),
+                                 (["--link", f"{P}=2g5"], "2.5G: the switch is asked for nothing", [[]] * 5)):
+            got = port_mods(a.rtlsim, image, os.path.join(d, "s"), *args)
+            check(got == want, f"--ofp, the port set to 2.5G and back, twice, the other end up to {what} {got}")
     print("test_negotiation: " + ("ALL PASS" if not failures else f"{failures} FAILED"))
     return 1 if failures else 0
 
