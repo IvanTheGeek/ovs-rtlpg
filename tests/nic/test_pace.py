@@ -5,12 +5,12 @@
 
 The image prints a dot every 6.4 ms of firmware time and never looks at a
 frame. Once a peer is on the --nic socket, the firmware's clock follows the
-wall clock. 10,000 frames, each sent when rtlsim has read the one before, so
-that every one wakes it, mustn't buy the firmware more time than has passed.
+wall clock. 10,000 frames or more, each sent when rtlsim has read the one before,
+so that every one wakes it, mustn't buy the firmware more time than has passed.
 (A slice of 100 µs for each would be a second.) However busy the machine is,
 the firmware may lag, but never lead.
 """
-import argparse, fcntl, os, socket, subprocess, sys, tempfile, termios, time
+import argparse, fcntl, os, select, socket, subprocess, sys, tempfile, termios, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # the header; mov r2,#1; mov r3,#0; mov r4,#0; djnz r4,.; djnz r3,-6; djnz r2,-10; mov SBUF,#'.'; sjmp to the start
@@ -52,19 +52,27 @@ def main():
         try:
             s = connect(path)
             frame = b"\xff" * 6 + bytes.fromhex("020000000001 88b5") + bytes(46)
-            time.sleep(0.2)
-            os.read(p.stdout.fileno(), 1 << 20)
-            start = time.monotonic()
-            for _ in range(FRAMES):
-                s.sendall(len(frame).to_bytes(4, "big") + frame)
-                while fcntl.ioctl(s, termios.TIOCOUTQ, bytes(4)) != bytes(4):
-                    pass
-            took = time.monotonic() - start
-            os.set_blocking(p.stdout.fileno(), False)
-            dots = (os.read(p.stdout.fileno(), 1 << 20) if took * rate > 1 else b"").count(b".")
+
+            def send(frames):
+                for _ in range(frames):
+                    s.sendall(len(frame).to_bytes(4, "big") + frame)
+                    while fcntl.ioctl(s, termios.TIOCOUTQ, bytes(4)) != bytes(4):
+                        pass
+
+            def said():
+                """How many dots there are since the last time"""
+                return os.read(p.stdout.fileno(), 1 << 20).count(b".") if select.select([p.stdout], [], [], 0)[0] else 0
+            send(1)		# rtlsim knows of the peer
+            start, sent = time.monotonic(), 0
+            said()
+            while sent < FRAMES or time.monotonic() < start + 5 * CATCH_UP:		# or that hides a small lead
+                send(100)
+                sent += 100
+            dots = said()
+            took = time.monotonic() - start		# and what the machine did in between only makes it longer
             check(100 < rate < 200, f"unpaced, a second of firmware time is {rate} dots")
             check(dots <= rate * (took + CATCH_UP) + 2,
-                  f"{FRAMES} frames in {took:.2f} s, each waking rtlsim: {dots / rate:.2f} s of firmware time")
+                  f"{sent} frames in {took:.2f} s, each waking rtlsim: {dots / rate:.2f} s of firmware time")
         finally:
             p.kill()
             p.wait()
