@@ -34,10 +34,15 @@ cycle count through all the idling.
 The UART runs at its baud rate (115200: 87 µs a character). Console output
 in a burst (stat's port table) costs that per character, plus the firmware's
 TI handshake; and while a command prints, a paste arriving at the line rate
-overruns the firmware's serial ring (sbuf, 16 bytes): of 40 bytes, only the
-last 40 mod 16 are echoed once the editor runs again. With interrupts off,
-the UART itself drops what arrives while RI is set. A NUL the firmware sends
-is in uart read, not in what run until uart matches.
+overruns the firmware's serial ring (sbuf, its size from the map). The paste
+is 40 bytes, or half as much again as the ring where that is more, and what
+the editor echoes once it runs again tells how the ring overran. One that
+wraps (RTLPlayground's, 16 bytes) leaves what came after its last whole
+turn: of 40 bytes, the last 40 mod 16. One that drops what finds it full
+leaves the first bytes, one fewer than its size. Anything else fails, and
+so does a paste that outlasts the command. With interrupts off, the UART
+itself drops what arrives while RI is set. A NUL the firmware sends is in
+uart read, not in what run until uart matches.
 
 The prompt comes before cmd_editor_init(), which drops whatever arrived
 before it: input waits 10 ms after the boot's prompt.
@@ -59,6 +64,7 @@ PROMPT = re.compile(rb"\n(\[confirm [0-9]+\] )?\*?> ")	# the firmware's prompt, 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROMPT_RE = r"\n(\[confirm [0-9]+\] )?\*?> $"	# with P3A's markers; a POSIX ERE too
+CHAR_US = 87.04	# a character on the line, 10 bit-times at the firmware's 115200 baud
 failures = 0
 RINGS = False
 
@@ -87,6 +93,11 @@ def om_image(a):
         BOOTFN = "om_apply_next"
         BOOT_PARSES = False
     return om
+
+
+def brief(s):
+    """a long echo, for a check's line: its ends"""
+    return repr(s) if len(s) <= 44 else f"{s[:14]!r} ... {s[-12:]!r}"
 
 
 def check(cond, msg):
@@ -210,14 +221,17 @@ def uart_timing(a):
         sim.run_until_uart(PROMPT_RE, max_ms=30000)
         sim.run(20)
         sim.uart_read()
+        ring = sim.sym("con_rx_buf" if RINGS else "sbuf")[2]
         sim.uart_write(BURST + "\r")
         sim.run_until_uart(ROW, max_ms=100)
-        paste = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN"
+        # more than sbuf holds, to see how it overruns: 40 bytes for a ring of 16
+        n = 40 if RINGS else max(40, ring * 3 // 2)
+        paste = ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" * (n // 52 + 1))[:n]
         sim.uart_write(paste)
-        sim.run_until_uart(r"\n(\[confirm [0-9]+\] )?\*?> [A-Za-z]*$", max_ms=20000 if RINGS else 400)
-        sim.run(20)
+        t_in = sim.time()[1] + n * CHAR_US		# its last byte is in
+        prompt = sim.run_until_uart(r"\n(\[confirm [0-9]+\] )?\*?> [A-Za-z]*$", max_ms=20000 if RINGS else 400)
+        sim.run(max(20, n // 4))			# the echo, a character time each
         lines = sim.uart_read()
-        ring = sim.sym("con_rx_buf" if RINGS else "sbuf")[2]
         lost = [c for c in sim.checks() if c[1] == "uart-lost"]
         # interrupts off: nobody reads SBUF, so the UART itself overruns
         ie = sim.peek("s:0xa8", 1)
@@ -235,9 +249,12 @@ def uart_timing(a):
         nul = (sim.run_until_uart("AB$", max_ms=1), [x for _, x, _ in sim.uart_read()])
     rows = [(t, x) for t, x, done in lines if done and (x.startswith("port.") if OM else x[:1].isdigit() and "\t" in x)]
     per = [(rows[i + 1][0] - rows[i][0]) / (len(rows[i][1]) + 2) for i in range(len(rows) - 1)]	# + CR LF
+    # what each kind of ring leaves of the paste: the scheduler's, which holds all of it; an sbuf that wraps, the bytes
+    # after its last whole turn; an sbuf that drops what finds it full, the first ones, with one place staying free
     keep = len(paste) % ring
-    want = paste[:ring - 1] if RINGS else paste[-keep:] if keep else ""	# the scheduler's ring drops, the old one wraps
-    return per, lines[-1][1], "> " + want, ring, lost, overrun, nul
+    left = {"fits": paste[:ring - 1]} if RINGS else {"wraps": paste[-keep:] if keep else "", "drops": paste[:ring - 1]}
+    late = not RINGS and prompt is not None and prompt < t_in	# sbuf was being read again before all of it had come
+    return per, lines[-1][1], left, ring, len(paste), late, lost, overrun, nul
 
 
 def plain_boot(a):
@@ -312,13 +329,20 @@ def main():
     if bad:
         for n, v in st.items():
             print(f"      {n}: {v[0]} {v[1][:3]}")
-    per, tail, want, ring, lost, overrun, nul = uart_timing(a)
+    per, tail, left, ring, pasted, late, lost, overrun, nul = uart_timing(a)
     check(per and all(86 < p < 92 for p in per),
           f"console output costs a character time a character: {', '.join(f'{p:.2f}' for p in per)} µs (87.04 + handshake)")
-    check(tail == want and not lost,
-          f"a 40-byte paste while {BURST} prints {'fits' if RINGS else 'overruns'} the {ring}-byte serial ring: "
-          f"{tail!r} echoed, {want!r} expected; "
-          f"{len(lost)} lost at the UART itself")
+    how = next((h for h, x in left.items() if tail == "> " + x), None)
+    told = {"fits": f"fits the {ring}-byte serial ring: {brief(tail)} echoed",
+            "wraps": f"overruns the {ring}-byte serial ring, which wraps: its last {pasted % ring} bytes echoed, {brief(tail)}",
+            "drops": f"overruns the {ring}-byte serial ring, which drops what finds it full: its first {ring - 1} bytes "
+                     f"echoed, {brief(tail)}",
+            None: f"leaves {brief(tail)}, {len(tail)} characters, of the {ring}-byte serial ring, and not "
+                  + " or ".join(f"{brief('> ' + x)}, {len(x) + 2}, as one that {h} would" for h, x in left.items())}
+    check(how is not None and not lost and not late,
+          f"a {pasted}-byte paste while {BURST} prints {told[how]}"
+          + ("; its last bytes came after the command had ended" if late else "")
+          + f"; {len(lost)} lost at the UART itself")
     check(len(overrun) == 2 and "0x79" in overrun[0] and "0x7a" in overrun[1] and "RI still set" in overrun[0],
           f"with interrupts off, bytes after the first are lost at the UART (RI still set): {overrun}")
     check(nul[0] is not None and nul[1] == ["A\x00B"],
