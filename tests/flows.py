@@ -28,10 +28,10 @@ def write_image(path, regs, end):
                                        for s, v in sfrs(*r)) + end)
 
 
-def compiled(rtlsim, image, regs):
+def compiled(rtlsim, image, regs, args=()):
     """The flows for these registers: [(table, priority, match fields, actions)]"""
     write_image(image, regs, HALT)
-    out = subprocess.run([rtlsim, "--image", image, "--board", BOARD, "--print-flows", "--quiet"],
+    out = subprocess.run([rtlsim, "--image", image, "--board", BOARD, "--print-flows", "--quiet", *args],
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout
     return [(int(t), int(p), [x.split("=") for x in m.split(",") if "=" in x and not x.startswith("idle_timeout")],
              re.findall(r"[^,(]+(?:\([^)]*\))?", a))

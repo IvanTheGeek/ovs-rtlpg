@@ -54,6 +54,7 @@ public:
 	static constexpr int LINK_DOWN = -1;
 	void set_link(unsigned phys_port, int speed);
 	int link(unsigned phys_port) const { return phys_port < 10 ? m_link[phys_port] : LINK_DOWN; }
+	u16 links() const;		// the ports that have one, bit n physical port n
 
 	// What drives a GPIO input pin (0-63) from outside; pins nobody drives
 	// read 1 (pulled up), so an empty SFP cage reads "no module".

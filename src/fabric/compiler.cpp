@@ -50,7 +50,7 @@ static of_action out(u32 ports)
 				   : of_action{of_action::OUTPUT, unsigned(__builtin_ctz(ports)) + 1};
 }
 
-std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b,
+std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b, u16 links,
 				const fabric_config &cfg)
 {
 	std::vector<flow> fl;
@@ -195,9 +195,11 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		l.vlan_vid = flow::VID_PRESENT | vid;
 		l.has_src = true;
 		std::copy(mac, mac + 6, l.src.begin());
-		if (q != CPU_PORT && trunk_of(core, q) >= 0) {
+		bool const cut_off = !(links >> q & 1) && links & trunk_ports(core, q) && !switch_tables::is_static(e);
+		if (q != CPU_PORT && trunk_of(core, q) >= 0 && !cut_off) {
 			// known on each port of its trunk group. (The chip's entry goes
-			// to the port of the last frame; this one stays.)
+			// to the port of the last frame. This one stays, but if its own
+			// has lost its link, the next frame takes it to another.)
 			l.meta = u64(trunk_of(core, q) + 1) << 11;
 			l.meta_mask = META_TRUNK;
 		} else if (q != CPU_PORT)

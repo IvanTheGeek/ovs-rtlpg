@@ -9,7 +9,8 @@ follows frames through the flows that rtlsim makes of them (tests/flows.py):
 - a flooded frame goes out of one of the two, and one that came in on either
   isn't sent to the other;
 - so does one to an address that is known on one of them, and one from that
-  address is known on both;
+  address is known on both, but once its port has no link, not on the other:
+  the next frame from there takes the address to that one;
 - a group's port that STP blocks isn't among those to pick from, and a group
   whose ports are tagged gets its one frame with the tag;
 - so for a snooped multicast group, kept by its IP or by its MAC address.
@@ -49,8 +50,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rtlsim-trunk-") as d:
         image = os.path.join(d, "regs.bin")
 
-        def switch(regs, entries=()):
-            return compiled(a.rtlsim, image, [*{**SWITCH, **regs}.items(), *entries])
+        def switch(regs, entries=(), links=()):
+            return compiled(a.rtlsim, image, [*{**SWITCH, **regs}.items(), *entries], args=[x for p in links for x in ("--link", f"{p}=1g")])
 
         def goes(flows, port, dst=ALL, src="02:00:00:00:00:01"):
             """To whom and with which VID, the CPU left out: the same as a set, or None if somebody gets it twice"""
@@ -79,6 +80,13 @@ def main():
         check(goes(known, B, MAC) == set(), f"the same, in on port {B}: nowhere, the group is where it came from")
         learns = [p for p in PORTS if ("learn", 1) in follow(known, p, ALL, src=MAC)]
         check(learns == [p for p in PORTS if p not in (A, B)], f"the address is known on both, and learned anew elsewhere: ports {learns}")
+        static = [*KNOWN[:2], (KNOWN[2][0], 1 << 16 | KNOWN[2][1]), KNOWN[3]]
+        got = [[p for p in PORTS if ("learn", 1) in follow(switch(TRUNK, e, up), p, ALL, src=MAC)]
+               for e, up in ((KNOWN, (P, A, B)), (KNOWN, (P, B)), (KNOWN, (P,)), (static, (P, B)))]
+        check(got == [learns, [p for p in PORTS if p != A], learns, learns],
+              f"port {A} without a link: learned anew on port {B}, but not a static one, nor if port {B} has none either {got}")
+        got = goes(switch(TRUNK, KNOWN, (P, B)), P, MAC)
+        check(got == {((A, B), None)}, f"a frame to it then: out of one of the group's, as before {got}")
         got = [x[3] for x in switch(TRUNK, SNOOPED) if ["nw_dst", "239.1.2.3"] in x[2] and x[3] != ["drop"]]
         check(got and all(x == ["pop_vlan", f"bundle(symmetric_l4,0,hrw,ofport,members:{A + 1},{B + 1})"] for x in got),
               f"a snooped group on both ports: out of one {got[:1]}")

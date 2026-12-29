@@ -12,12 +12,17 @@
 //   cables would be a loop;
 // - the CPU's frame to ports it names goes out of each of them, group or not
 //   (commit 26afc57);
-// - an address is learned on the member its frame came in on (commit 8b7306f);
+// - an address is learned on the member its frame came in on (commit 8b7306f),
+//   and stays there when that member's link goes, as long as another has one:
+//   the group's addresses go with its last link (seen on an RTL8372);
 // - all else is each port's own: its STP state, PVID, VLANs, isolation.
 //
 // Not known: the hash. Here it is Open vSwitch's, of the MACs, the VLAN, the IP
 // addresses and the TCP ports, the same in both directions, and what the
 // firmware sets for a group (TRK_HASH_CTRL, 0x4f48 + 4 * group) isn't followed.
+// Nor what becomes of a member's addresses if its link goes and the firmware
+// then takes it out of the group, as RTLPlayground's LACP does: here they stay
+// there, and a frame to one is lost until its host sends something.
 // The frames that rtlsim switches by itself, the CPU's, take the lowest member.
 #ifndef RTLSIM_TRUNK_H
 #define RTLSIM_TRUNK_H

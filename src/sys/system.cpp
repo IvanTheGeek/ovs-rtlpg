@@ -1,6 +1,7 @@
 // system.cpp - see system.h.
 #include "sys/system.h"
 #include "sys/report.h"
+#include "sys/trunk.h"
 
 #include <sstream>
 
@@ -139,11 +140,8 @@ void rtl837x_system::model_links()
 {
 	m_core.on_write(0x5f88, [this](u32 v) { return m_core.reg(0x5f88) & ~v; });
 	m_core.on_read(0x63e8, [this](u32 v) {
-		u32 up = 0;
-		for (unsigned i = 0; i < 10; i++)
-			if (m_link[i] != LINK_DOWN)
-				up |= i < 8 ? 1u << (16 + i) : 1u << (i - 8 + 8);
-		return (v & ~0x00ff0300u) | up;
+		u32 const up = links();
+		return (v & ~0x00ff0300u) | (up & 0xff) << 16 | (up & 0x300);
 	});
 	m_core.on_read(0x63f0, [this](u32) {
 		u32 v = 0;
@@ -219,14 +217,24 @@ void rtl837x_system::model_code_ram_load()
 		});
 }
 
+u16 rtl837x_system::links() const
+{
+	u16 up = 0;
+	for (unsigned p = 0; p < 10; p++)
+		up |= u16(link(p) != LINK_DOWN) << p;
+	return up;
+}
+
 void rtl837x_system::set_link(unsigned phys_port, int speed)
 {
 	if (phys_port >= 10 || m_link[phys_port] == speed)
 		return;
 	bool const was = m_link[phys_port] != LINK_DOWN;
 	m_link[phys_port] = speed;
-	if (was && !(m_core.reg(0x5350) & 0x10))	// L2_CTRL (sys/tables.h)
-		m_tables.flush(1u << phys_port, true);	// for another speed, too: the link goes in between
+	// what its trunk group learned goes with the last link, for another speed, too: the link goes in between
+	u16 const group = trunk_ports(m_core, phys_port);
+	if (was && !(links() & group & ~(1u << phys_port)) && !(m_core.reg(0x5350) & 0x10))	// L2_CTRL (sys/tables.h)
+		m_tables.flush(group, true);
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
 	model_los();
 	m_cpu.set_int0(true);		// the falling edge IT0 waits for; released after a slice

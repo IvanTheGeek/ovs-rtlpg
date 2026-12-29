@@ -44,7 +44,8 @@ struct fabric_config {
 
 enum : u8 { TABLE_CLASSIFY = 0, TABLE_LEARN = 1, TABLE_L2 = 2, TABLE_FLOOD = 3 };
 
-std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b,
+// links: the ports that have one, bit n physical port n
+std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b, u16 links,
 				const fabric_config &cfg = {});
 
 // The flow set, one flow a line, in a stable order.

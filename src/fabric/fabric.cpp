@@ -1,5 +1,6 @@
 // fabric.cpp - see fabric.h.
 #include "fabric/fabric.h"
+#include "sys/trunk.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -43,10 +44,10 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 			return;		// table 0 tags every frame it passes on
 		early e{std::chrono::steady_clock::now(), port, u16(((f[14] << 8) | f[15]) & 0xfff), {}};
 		std::copy(f + 6, f + 12, e.mac);
-		if (m_sys.link(port) == rtl837x_system::LINK_DOWN)
-			m_early.push_back(e);
-		else
+		if (m_sys.links() & trunk_ports(m_sys.core(), port))
 			learn(e);
+		else
+			m_early.push_back(e);
 		update();
 	};
 	m_of.flow_removed = [this](const flow &fl) {
@@ -96,6 +97,7 @@ std::vector<u32> fabric::inputs() const
 	std::vector<u32> v;
 	for (u16 r : s_inputs)
 		v.push_back(m_sys.core().reg(r));
+	v.push_back(m_sys.links());
 	return v;
 }
 
@@ -106,7 +108,7 @@ void fabric::update()
 		return;
 	m_last = std::move(in);
 	m_version = m_sys.tables().version;
-	m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_cfg));
+	m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_sys.links(), m_cfg));
 	compiles++;
 }
 
