@@ -16,11 +16,15 @@
 // BPDU: it reaches the CPU from a port that isn't forwarding, too
 // (fabric/compiler.cpp).
 //
-// This is from RTLPlayground's doc/stp.md and doc/l2.md, and from doc/lacp.md
+// The chip learns a frame's source whatever the action is, but not from a port
+// that is blocked: measured on an RTL8372, with LLDP frames.
+//
+// The rest is from RTLPlayground's doc/stp.md and doc/l2.md, and from doc/lacp.md
 // and doc/link_aggregation.md as they came with its commit 5668618; most of it
-// was measured there on an RTL8373. Not known: whether the chip learns a
-// trapped frame's source (here it doesn't), and the reason in its CPU tag (here
-// 0). Action 11 is forward here; no firmware sets it.
+// was measured there on an RTL8373. Not known: whether the source of a frame is
+// learned that the port would take only because of the trap (here it isn't), and
+// the reason in its CPU tag (here 0). Action 11 is forward here; no firmware
+// sets it.
 #ifndef RTLSIM_RMA_H
 #define RTLSIM_RMA_H
 

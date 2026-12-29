@@ -55,7 +55,7 @@ def limits(flows, port, dst, vid=None, **frame):
 def walk(flows, port, dst, vid=None, src="02:00:00:00:00:01", ip=None, **fields):
     """follow() and limits() in one: [(who, VID, meters)]. The frame is a UDP one to an IP address, or not an IP one;
     fields: what else there is to match, as the flows have it, or instead: dl_type="0x0806", arp_op="1"."""
-    meta, table, got, passed = 0, 0, [], []
+    meta, got, passed = 0, [], []
     fields = {"dl_src": src, **({"dl_type": "0x0800", "nw_proto": "17"} if ip else {}), **fields}
 
     def mac(text):
@@ -80,31 +80,36 @@ def walk(flows, port, dst, vid=None, src="02:00:00:00:00:01", ip=None, **fields)
         return max((f for f in flows if f[0] == table and all(matches(*m, in_port) for m in f[2])),
                    key=lambda f: f[1], default=(0, 0, [], []))[3]
 
-    def meters(table, in_port=port + 1):
-        """resubmit() to a table of limits"""
-        return [int(a[6:]) for a in look(int(table), in_port) if a.startswith("meter:")]
-    while table is not None:
-        hit = look(table)
-        for a in hit:
-            kind, _, arg = a.partition(":")
-            if kind == "CONTROLLER":
-                got.append(("learn" if table == 1 else "cpu", vid, passed))
-            elif kind == "output" and int(arg) != port + 1:
-                got.append((int(arg) - 1, vid, passed))
-            elif limited := re.fullmatch(r"clone\(resubmit\((\d+),(\d+)\),output\(port=\1,max_len=65535\)\)", a):
-                to = int(limited[1])
-                if to != port + 1:
-                    got.append((to - 1, vid, passed + meters(limited[2], to)))
-            elif kind.startswith("bundle"):
-                got.append((tuple(int(p) - 1 for p in arg.rstrip(")").split(",")), vid, passed))
-            elif a.startswith("resubmit(,"):
-                passed = passed + meters(a[10:-1])
-            elif kind in ("push_vlan", "pop_vlan"):
-                vid = 0 if kind == "push_vlan" else None
-            elif kind == "set_field":
-                vid = int(arg.split("->")[0]) & 0xfff
-            elif kind == "write_metadata":
-                value, mask = (int(x, 0) for x in arg.split("/"))
-                meta = meta & ~mask | value
-        table = next((int(a[11:]) for a in hit if a.startswith("goto_table:")), None)
+    def go(table):
+        """What the tables do with the frame, from this one on"""
+        nonlocal meta, vid, passed
+        while table is not None:
+            hit = look(table)
+            for a in hit:
+                kind, _, arg = a.partition(":")
+                if kind == "CONTROLLER":
+                    got.append(("learn" if table == 1 else "cpu", vid, passed))
+                elif kind == "output" and int(arg) != port + 1:
+                    got.append((int(arg) - 1, vid, passed))
+                elif limited := re.fullmatch(r"clone\(resubmit\((\d+),(\d+)\),output\(port=\1,max_len=65535\)\)", a):
+                    to = int(limited[1])
+                    if to != port + 1:
+                        got.append((to - 1, vid, passed + [int(m[6:]) for m in look(int(limited[2]), to) if m.startswith("meter:")]))
+                elif kind.startswith("bundle"):
+                    got.append((tuple(int(p) - 1 for p in arg.rstrip(")").split(",")), vid, passed))
+                elif a.startswith("resubmit(,"):
+                    go(int(a[10:-1]))
+                elif kind == "meter":
+                    passed = passed + [int(arg)]
+                elif kind == "load":
+                    meta |= 1 << int(re.fullmatch(r"0x1->OXM_OF_METADATA\[(\d+)\]", arg)[1])
+                elif kind in ("push_vlan", "pop_vlan"):
+                    vid = 0 if kind == "push_vlan" else None
+                elif kind == "set_field":
+                    vid = int(arg.split("->")[0]) & 0xfff
+                elif kind == "write_metadata":
+                    value, mask = (int(x, 0) for x in arg.split("/"))
+                    meta = meta & ~mask | value
+            table = next((int(a[11:]) for a in hit if a.startswith("goto_table:")), None)
+    go(0)
     return got

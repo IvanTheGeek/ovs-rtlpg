@@ -110,6 +110,7 @@ std::string flow::text() const
 			break;
 		}
 		case of_action::RESUBMIT: add("resubmit(," + n + ")"); break;
+		case of_action::MARK: add("load:0x1->OXM_OF_METADATA[" + n + "]"); break;
 		}
 	}
 	if (write_meta_mask) {

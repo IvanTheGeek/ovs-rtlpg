@@ -190,6 +190,12 @@ static void put_actions(std::vector<u8> &m, const std::vector<of_action> &acts)
 		case of_action::RESUBMIT:
 			put_resubmit(m, OFPP_IN_PORT, a.arg);
 			break;
+		case of_action::MARK:		// load:1->OXM_OF_METADATA[arg]
+			put_nx(m, 24, 7);	// NXAST_REG_LOAD
+			put16(m, a.arg << 6);	// one bit, that one
+			put32(m, OXM_METADATA);
+			put64(m, 1);
+			break;
 		}
 	}
 }
