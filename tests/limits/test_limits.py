@@ -7,7 +7,8 @@ The test sets the registers as a firmware does. It looks at the meters that
 rtlsim makes of them, and at which of them a frame passes (tests/flows.py):
 
 - a port's limit on what it takes in is passed by all that comes in there, but
-  for the kinds of frames that a register names;
+  for the kinds of frames that a register names, and for the CPU's copy of a
+  frame that is trapped;
 - one on what it sends out by the frames that leave there, each port's on its
   own, a trunk group's port among them;
 - how much either lets through at once goes by the rate, and for what comes in
@@ -124,7 +125,7 @@ def main():
             return list(got.pop()) if len(got) == 1 else got
 
         flows, meters = switch((PASS, 0x3f))
-        check(not meters and max(f[0] for f in flows) == 3 and not any("resubmit" in a for f in flows for a in f[3]),
+        check(not meters and max(f[0] for f in flows) == 3 and not any("resubmit" in a and a != "resubmit(,0)" for f in flows for a in f[3]),
               "no limit set: no meter, no table for any, and no flow that looks there")
 
         # what a port takes in
@@ -158,6 +159,10 @@ def main():
             flows, _ = switch((IN + 4 * P, ON | 64), (PASS, bit))
             got = [k for k, frame in kinds.items() if passes(flows, P, **frame) == []]
             check(got == free, f"what isn't limited with bit {bit:#04x} of the register: {', '.join(got)}")
+        trap = [(0x4ecc, 0x10), (0x4ed4, 0x20), (0x6724, 9)]		# BPDUs to the CPU, LACP frames dropped
+        got = [[limits(switch((IN + 4 * P, ON | 64), (PASS, bits), *trap)[0], P, f"01:80:c2:00:00:0{n}") for n in (0, 2)] for bits in (0, 0x3f)]
+        check(got == [[{"cpu": [], "learn": [105]}, {"learn": [105]}], [{"cpu": [], "learn": []}, {"learn": []}]],
+              f"a trapped BPDU, a dropped LACP frame: what they are learned from is limited unless the register names them, the CPU's copy never {got}")
 
         # what a port sends out
         flows, meters = switch((OUT + 0x400 * Q, ON | 625), (OUT + 0x400 * FAR, ON | 1), *KNOWN)

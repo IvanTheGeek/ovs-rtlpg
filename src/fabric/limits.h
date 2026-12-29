@@ -36,6 +36,11 @@
 //   came in 8 ms, with a limit of 10 Mbit/s, 70 were sent, the last of them 29 ms
 //   after the first. So some 28 can wait. Here 64 KB get through at once.
 //
+// Registers that no firmware writes hold these amounts, and read the same there
+// for every port: where the way in shuts (0x4c3c + 8 * port, 64 KB) and opens
+// again (0x4c40 + 8 * port, 32 KB), and how much goes out at once (0x1c38 +
+// 0x400 * port, 32 KB). They aren't followed here.
+//
 // Other than on the chip:
 // - Open vSwitch doesn't count the check sequence, so up to 7 % more gets
 //   through when the frames are short;
