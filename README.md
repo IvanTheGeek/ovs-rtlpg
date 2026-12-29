@@ -265,7 +265,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/rldp`** checks the chip's loop detection without a firmware: what
   is a switch's own probe, and what a neighbour's.
 - **`tests/rma`** follows BPDUs, LACP and LLDP frames through the compiled
-  flows, and by the ways around them: forwarded, trapped to the CPU, dropped.
+  flows, and by the ways around them: forwarded, trapped to the CPU, dropped,
+  and their source learned.
 - **`tests/trunk`** does the same with a trunk group: a frame goes out of one of
   its ports, and never back into it.
 - **`tests/phy`** switches a port's PHY off and on: its link, its frames, and

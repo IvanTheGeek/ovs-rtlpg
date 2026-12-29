@@ -155,9 +155,9 @@ come back if a half-applied update ever shows.
 Built:
 | Table | Job | From |
 |---|---|---|
-| 0 classify | BPDUs, LACP and LLDP as the chip is told (`src/sys/rma.h`): a trapped one → the CPU alone, as it came in, a dropped one nowhere; a port that isn't forwarding takes in BPDUs only; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RMA*_CONF`, `MSTP_STATES`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
+| 0 classify | BPDUs, LACP and LLDP as the chip is told (`src/sys/rma.h`): a trapped one → the CPU alone, as it came in, a dropped one nowhere, and both on to table 2 for their source to be learned; a port that isn't forwarding takes in BPDUs only; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RMA*_CONF`, `MSTP_STATES`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
 | 1 learn | (VID, src MAC) known on this in_port → on; else also a copy to the controller | L2 table |
-| 2 L2 | trapped IGMP → the CPU alone, as the frame came in; known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, L2 table, untag mask |
+| 2 L2 | what table 0 trapped or dropped ends here; trapped IGMP → the CPU alone, as the frame came in; known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, L2 table, untag mask |
 | 3 flood | the VLAN's members the isolation mask allows: tagged ones and the CPU first, then `pop_vlan` and the untagged ones | VLAN table |
 | 4 to 8 limits | what a port takes in (4), storm control (5, and 6 for known groups), what a port sends out (7), the port that OVS picked of a trunk group (8): only where a port has such a limit, and the tables above look there by a `resubmit` | `IGBW_*`, `EGBW_PORT_CTRL`, `STORM_*`, the chip's meters |
 

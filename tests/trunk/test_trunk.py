@@ -9,7 +9,7 @@ follows frames through the flows that rtlsim makes of them (tests/flows.py):
 - a flooded frame goes out of one of the two, and one that came in on either
   isn't sent to the other;
 - so does one to an address that is known on one of them, and one from that
-  address is known on both;
+  address is known on both, by an LACP frame too, which the chip keeps;
 - a group's port that STP blocks isn't among those to pick from, and a group
   whose ports are tagged gets its one frame with the tag;
 - so for a snooped multicast group, kept by its IP or by its MAC address.
@@ -79,6 +79,9 @@ def main():
         check(goes(known, B, MAC) == set(), f"the same, in on port {B}: nowhere, the group is where it came from")
         learns = [p for p in PORTS if ("learn", 1) in follow(known, p, ALL, src=MAC)]
         check(learns == [p for p in PORTS if p not in (A, B)], f"the address is known on both, and learned anew elsewhere: ports {learns}")
+        lacp = switch({**TRUNK, 0x4ed4: 0x10, 0x6724: 9}, KNOWN)		# trapped to the CPU
+        got = [p for p in PORTS if ("learn", 1) in follow(lacp, p, "01:80:c2:00:00:02", src=MAC)]
+        check(got == learns, f"so for its LACP frames, which the CPU gets: ports {got}")
         got = [x[3] for x in switch(TRUNK, SNOOPED) if ["nw_dst", "239.1.2.3"] in x[2] and x[3] != ["drop"]]
         check(got and all(x == ["pop_vlan", f"bundle(symmetric_l4,0,hrw,ofport,members:{A + 1},{B + 1})"] for x in got),
               f"a snooped group on both ports: out of one {got[:1]}")
