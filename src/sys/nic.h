@@ -34,7 +34,8 @@
 // with the VLAN's untag mask applied on egress, and to one port of a trunk
 // group (sys/trunk.h). None leaves by a port that isn't forwarding
 // (MSTP_STATES): seen on an RTL8372 with a broadcast and a port that was
-// disabled, blocking or learning; assumed for a unicast. What goes to a pmask
+// disabled, blocking or learning, and with a web page's answer while spanning
+// tree had the page's own port closed. What goes to a pmask
 // does, or no BPDU would ever leave by a blocked port. A mirror port gets its
 // copy of any frame that the CPU sends (sys/mirror.h). receive() takes a frame
 // if its VLAN has the CPU as a member; with OVS (fabric/fabric.h) the flows
