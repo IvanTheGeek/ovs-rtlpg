@@ -13,8 +13,12 @@ The test writes the PHYs' power bit as a firmware does. Then:
   peer, and up again later, or when rtlsim ends. A port that was down before
   stays as it is, and so does one that isn't switched off. The test stands in
   for Open vSwitch.
+
+There the image switches the port at each character that it is sent, and says
+when it has. The test waits for that, and never for a time to pass: on a busy
+machine rtlsim can stand still for longer than any that would do.
 """
-import argparse, os, socket, struct, subprocess, sys, tempfile, time
+import argparse, contextlib, fcntl, os, re, select, socket, struct, subprocess, sys, tempfile, termios, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 from rtlsim_ctl import Sim
@@ -27,6 +31,8 @@ SWITCH = {0x4e1c: 0x001001, 0x4e20: 0x001001, 0x4e24: 0x001001, 0x4e28: 0x001001
           0x5cb8: 1 << 25 | 0x1f8 << 10 | 0x3f8, 0x5cac: 1 << 16 | 3 << 8 | 3,			# VLAN 1 on every port
           0x7848: 0x4ff, 0x785c: 1, 0x7844: 0x7fd, 0x7860: 1}		# the CPU port's rings, receiving and sending on
 BROADCAST = b"\xff" * 6 + b"\x02\0\0\0\0\x01" + b"\x88\xb5" + bytes(46)
+HALT = b"\x80\xfe"			# sjmp to itself, which ends rtlsim
+PATIENCE = 60				# seconds, for what takes far less on any machine
 failures = 0
 
 
@@ -52,20 +58,42 @@ def code(writes):
     return b"".join(bytes((0x75, s, v)) for s, v in writes)
 
 
-def wait(ms):
-    """mov r2,#n; mov r3,#0; mov r4,#0; djnz r4,.; djnz r3,.-2; djnz r2,.-6: 6.4 ms each time round"""
-    return bytes((0x7a, max(1, round(ms / 6.4)))) + bytes.fromhex("7b00 7c00 dcfe dbfa daf6")
+def write_image(path, first, *steps):
+    """An image that does the first part and says so, a dot out of its UART, and then the steps, round and round: the next one, and a
+    dot, each time that it is sent a character"""
+    say, program = code([(0x99, ord("."))]), code([(0x98, 0x50)]) + first		# SBUF; SCON: the UART receives
+    loop = len(program + say).to_bytes(2, "big")
+    with open(path, "wb") as f:
+        f.write(b"\x00\x40" + program + b"".join(say + bytes.fromhex("3098fd c298") + s for s in steps) + say + b"\x02" + loop)	# jnb RI,.; clr RI; ljmp
+
+
+@contextlib.contextmanager
+def firmware(rtlsim, image, *args):
+    """rtlsim with such an image, once that has done the first part, and a function that has it do the next step"""
+    with subprocess.Popen([rtlsim, "--image", image, "--board", BOARD, "--cycles", "0", "--quiet", *args],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0) as p:
+        def done():
+            if not select.select([p.stdout], [], [], PATIENCE)[0] or p.stdout.read(1) != b".":
+                raise RuntimeError("the image doesn't say that it is done")
+
+        def step():
+            p.stdin.write(b"x")
+            done()
+        try:
+            done()
+            yield p, step
+        finally:
+            p.kill()
 
 
 class Ovs:
     """The switch's end of an OpenFlow 1.3 connection, as far as its ports go"""
     MAC = b"\x02\0\0\0\0"
 
-    def __init__(self, path, p, down):
+    def __init__(self, path, down=()):
         self.sock = socket.socket(socket.AF_UNIX)
-        while self.sock.connect_ex(path) and p.poll() is None:
-            time.sleep(0.01)
-        self.sock.settimeout(3)
+        self.sock.settimeout(PATIENCE)
+        self.sock.connect(path)
         self.buf, self.down, self.asked = b"", {q: q in down for q in (P, Q)}, []
         self.send(0)
 
@@ -79,36 +107,52 @@ class Ovs:
         """struct ofp_port: down is OFPPC_PORT_DOWN, and OFPPS_LINK_DOWN with it"""
         return struct.pack("!I4x6s2x16sII24x", p + 1, self.MAC + bytes((p,)), b"port", self.down[p], self.down[p])
 
-    def run(self, seconds):
-        """Answer rtlsim, and note what it does to the ports: (port, down)"""
-        end = time.monotonic() + seconds
-        while (left := end - time.monotonic()) > 0:
-            self.sock.settimeout(left)
-            try:
-                got = self.sock.recv(65536)
-            except TimeoutError:
-                break
-            except ConnectionResetError:
-                got = b""
-            if not got:
-                break			# rtlsim has ended
-            self.buf += got
-            while len(self.buf) >= 8 and len(self.buf) >= (n := int.from_bytes(self.buf[2:4], "big")):
-                kind, xid, body, self.buf = self.buf[1], int.from_bytes(self.buf[4:8], "big"), self.buf[8:n], self.buf[n:]
-                if kind == 18:		# MULTIPART_REQUEST: which ports there are
-                    self.send(19, struct.pack("!HH4x", 13, 0) + b"".join(map(self.desc, self.down)), xid)
-                elif kind == 16:	# PORT_MOD
-                    no, mac, config, mask = struct.unpack_from("!I4x6s2xII", body)
-                    if mac != self.MAC + bytes((no - 1,)) or mask != 1:
-                        self.asked.append((no - 1, "OVS would refuse this"))
-                        continue
-                    self.asked.append((no - 1, bool(config & 1)))
-                    self.set(no - 1, bool(config & 1))
+    def sync(self):
+        """Answer rtlsim until it has nothing more to say. Returns what it did to the ports: [(port, down)]"""
+        for _ in range(3):		# it asks which ports there are, then does something to one, and is told that it is done
+            self.send(2)		# ECHO_REQUEST: the reply comes after all that it does for what it was sent before
+            self.take()
+        asked, self.asked = self.asked, []
+        return asked
 
+    def take(self):
+        """Take what it sends, up to an ECHO_REPLY, or its end"""
+        kind = None
+        while kind != 3:
+            while len(self.buf) < 8 or len(self.buf) < int.from_bytes(self.buf[2:4], "big"):
+                try:
+                    got = self.sock.recv(65536)
+                except ConnectionResetError:
+                    got = b""
+                if not got:
+                    return
+                self.buf += got
+            n = int.from_bytes(self.buf[2:4], "big")
+            kind, xid, body, self.buf = self.buf[1], int.from_bytes(self.buf[4:8], "big"), self.buf[8:n], self.buf[n:]
+            if kind == 18 and body[:2] == b"\0\x0d":		# MULTIPART_REQUEST, PORT_DESC: which ports there are
+                self.send(19, struct.pack("!HH4x", 13, 0) + b"".join(map(self.desc, self.down)), xid)
+            elif kind == 16:	# PORT_MOD
+                no, mac, config, mask = struct.unpack_from("!I4x6s2xII", body)
+                if mac != self.MAC + bytes((no - 1,)) or mask != 1:
+                    self.asked.append((no - 1, "OVS would refuse this"))
+                    continue
+                self.asked.append((no - 1, bool(config & 1)))
+                self.set(no - 1, bool(config & 1))
 
     def set(self, p, down, gone=False):
         self.down[p] = down
         self.send(12, struct.pack("!B7x", 1 if gone else 2) + self.desc(p))	# PORT_STATUS, deleted or modified
+
+
+def port_mods(rtlsim, image, sock, *args, down=()):
+    """What rtlsim does to the ports of a switch, of which some are down: when it connects, and at each of four steps of the image"""
+    with firmware(rtlsim, image, "--ofp", sock, *args) as (_, step):
+        ovs = Ovs(sock, down)
+        got = [ovs.sync()]
+        for _ in range(4):
+            step()
+            got.append(ovs.sync())
+    return got
 
 
 def main():
@@ -117,12 +161,7 @@ def main():
     a = ap.parse_args()
     with tempfile.TemporaryDirectory(prefix="rtlsim-phy-") as d:
         image, sock = os.path.join(d, "phy.bin"), os.path.join(d, "s")
-
-        def write_image(program):
-            with open(image, "wb") as f:
-                f.write(b"\x00\x40" + program)
-
-        write_image(b"\x00\x80\xfd")		# nop, sjmp to the nop
+        write_image(image, b"".join(code(reg_write(*r)) for r in SWITCH.items()), code(power(OFF, P)), code(power(ON, P)))
         with Sim(image, board=BOARD, rtlsim=a.rtlsim, args=["--quiet"]) as sim:
             def write(writes):
                 for s, v in writes:
@@ -177,50 +216,41 @@ def main():
             got = links()
             check(got == ([P, Q, CAGE], 2, [P]), f"and one when it is on {got}")
 
-        # the image turns the PHY of P off and on, for 0.3 s each
-        setup = b"".join(code(reg_write(*r)) for r in SWITCH.items())
-        write_image(setup + (loop := code(power(OFF, P)) + wait(300) + code(power(ON, P)) + wait(300)) + bytes((0x80, 256 - len(loop) - 2)))
-        with subprocess.Popen([a.rtlsim, "--image", image, "--board", BOARD, "--cycles", "0", "--quiet", "--trace-nic", "--nic", sock,
-                               "--nic-port", str(P)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as p:
-            s, times = socket.socket(socket.AF_UNIX), []
-            while s.connect_ex(sock) and p.poll() is None:
-                time.sleep(0.01)
-            start = time.monotonic()
-            for i in range(60):			# 1.8 s, a frame every 30 ms
-                s.sendall(len(BROADCAST).to_bytes(4, "big") + BROADCAST)
-                time.sleep(max(0, start + 0.03 * (i + 1) - time.monotonic()))
-            p.terminate()
-            heard = p.stderr.read().count("NIC RX p4")
-        check(15 <= heard <= 45, f"--nic, the port off half of the time: {heard} of 60 frames reach the CPU")
+        with firmware(a.rtlsim, image, "--trace-nic", "--nic", sock, "--nic-port", str(P)) as (p, step):
+            s = socket.socket(socket.AF_UNIX)
+            s.connect(sock)
+            for i in range(6):		# the port is on, off, on ..., and each frame a byte longer than the one before
+                if i:
+                    step()
+                f = BROADCAST + bytes(i)
+                s.sendall(len(f).to_bytes(4, "big") + f)
+                end = time.monotonic() + PATIENCE
+                while fcntl.ioctl(s, termios.TIOCOUTQ, bytes(4)) != bytes(4) and time.monotonic() < end:		# rtlsim hasn't read it yet
+                    time.sleep(0.001)
+            step()
+            p.kill()
+            heard = [int(n) - 12 - len(BROADCAST) for n in re.findall(rb"NIC RX p4 (\d+)B", p.stderr.read())]		# they get two tags of 12 bytes
+        check(heard == [0, 2, 4], f"--nic, a frame while the port is on, one while it is off, and so on: of 0 to 5, the CPU gets {heard}")
 
-        for down, what, want in (((), "both ports up", True), ((P,), f"port {P} taken down by somebody else", False)):
-            with subprocess.Popen([a.rtlsim, "--image", image, "--board", BOARD, "--cycles", "0", "--quiet", "--ofp", sock],
-                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as p:
-                ovs = Ovs(sock, p, down)
-                try:
-                    ovs.run(1.5)
-                finally:
-                    p.kill()
-            seq = [x for _, x in ovs.asked]
-            ok = {q for q, _ in ovs.asked} == {P} and len(seq) >= 3 and all(x != y for x, y in zip(seq, seq[1:])) if want else not seq
-            check(ok, f"--ofp, {what}: rtlsim {f'takes port {P} down and up in turn' if want else 'leaves it alone'} {ovs.asked[:4]}")
+        took = [[(P, True)], [(P, False)]]
+        for down, what, want in (((), f"both ports up: rtlsim takes port {P} down and up in turn", [[], *took, *took]),
+                                 ((P,), f"port {P} taken down by somebody else: rtlsim leaves it alone", [[]] * 5)):
+            got = port_mods(a.rtlsim, image, sock, down=down)
+            check(got == want, f"--ofp, {what} {got}")
 
-        # off before the switch connects, until a character comes: mov SCON,#50h; jnb RI,.; sjmp to itself, the end
-        write_image(code(power(OFF, P)) + bytes.fromhex("759850 3098fd 80fe"))
-        for gone, want, what in ((False, [[True], [True], [False]], "down again when somebody brings it up, and up when rtlsim ends"),
-                                 (True, [[True], [], []], "and then removed: left alone")):
-            with subprocess.Popen([a.rtlsim, "--image", image, "--board", BOARD, "--cycles", "0", "--quiet", "--ofp", sock],
-                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as p:
-                ovs, steps = Ovs(sock, p, ()), []
-                try:
-                    for act in (lambda: None, lambda: ovs.set(P, gone, gone), lambda: p.stdin.write(b"x") and p.stdin.flush()):
-                        act()
-                        ovs.run(0.4)
-                        steps.append([x for _, x in ovs.asked])
-                        ovs.asked.clear()
-                finally:
-                    p.kill()
-            check(steps == want, f"--ofp, port {P} off from the start: taken down, {what} {steps}")
+        write_image(image, code(power(OFF, P)), HALT)		# off before the switch connects; a character ends rtlsim
+        for gone, want, what in ((False, [*took[:1] * 2, *took[1:]], "down again when somebody brings it up, and up when rtlsim ends"),
+                                 (True, [*took[:1], [], []], "and then removed: left alone")):
+            with firmware(a.rtlsim, image, "--ofp", sock) as (p, _):
+                ovs = Ovs(sock)
+                got = [ovs.sync()]
+                ovs.set(P, gone, gone)
+                got.append(ovs.sync())
+                p.stdin.write(b"x")
+                end = p.wait(PATIENCE), os.path.exists(sock)
+                got.append(ovs.sync())
+            check(got == want, f"--ofp, port {P} off from the start: taken down, {what} {got}")
+            check(end == (0, False), f"... it ends with exit code 0, and its socket is gone {end}")
     print("test_port_off: " + ("ALL PASS" if not failures else f"{failures} FAILED"))
     return 1 if failures else 0
 
