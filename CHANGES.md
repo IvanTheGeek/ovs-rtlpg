@@ -63,7 +63,8 @@ none does, the fault is likely in this branch.
 
 `make test` has a test for each change, but for the VM and the last three under "Using it". The firmware tests that go
 with some of them are in [IvanTheGeek/rtlpg-tests](https://github.com/IvanTheGeek/rtlpg-tests), on its branch of the
-same name.
+same name. The tests of `make test` wait for what they need, not for a time that should be enough, so a busy machine
+only makes them slower.
 
 Our changes are under the same MIT license as the rest ([LICENSE](LICENSE)). `third_party/mame/`, which we don't change,
 stays under its own, BSD-3-Clause.

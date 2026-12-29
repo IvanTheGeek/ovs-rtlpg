@@ -51,6 +51,13 @@ firmware times. Keep the [protocol](src/ctl/control.h) and
 [Python client](tests/rtlsim_ctl.py) in sync. Use disposable flash files
 unless persistence across resets is under test.
 
+A test waits for a sign that rtlsim is done, never for a time that should be
+enough: a character that the image sends out of its UART, the reply to an
+OpenFlow echo request, a frame that has been read. On a busy machine rtlsim can
+stand still for longer than any such time, and so can the test between two of
+its lines. A wait that a fault would make endless ends with an error after a
+minute or so. `tests/phy/test_port_off.py` does all of this.
+
 For forwarding, use [private OVS bridges](README.md#on-a-network) with
 virtual peers. Keep physical interfaces out of tests. Check the board's
 front-to-physical port mapping. Simulated timing and link state cannot

@@ -243,6 +243,9 @@ new, the VM booting it) are in [rtlpg-tests](https://github.com/sirmick/rtlpg-te
 beside this checkout. They use this repository's simulator and libraries
 (`build/rtlsim`, `boards/`, `tools/` with `simconsole.py` and `rtlswitch.py`, `tests/rtlsim_ctl.py`).
 
+A busy machine makes the tests here slower, but doesn't make them fail: they wait
+for what they need, not for a time that should be enough.
+
 - **`tests/topo`** has `rtlswitch.py` read a topology: a board's module, the
   cables' names, and the switches' addresses.
 - **`tests/isa`** builds each program with SDCC (small/medium/large/stack-auto)
@@ -257,7 +260,7 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/counters`** has a port's counters read as a firmware reads them,
   while frames pass on the wire or by Open vSwitch's count.
 - **`tests/ofp`** stands in for OVS on the OpenFlow connection: which hosts
-  stay learned when OVS connects anew.
+  stay learned when OVS connects anew, and that many new ones are learned at once.
 - **`tests/uart`** measures how fast typed characters come in: as fast as the
   serial line has them.
 - **`tests/fw`** drives a firmware image through control mode
@@ -277,8 +280,8 @@ beside this checkout. They use this repository's simulator and libraries
   the port on the OpenFlow switch; reads what the PHY says of the link; and
   sets the speed and duplex that a port offers to the other end.
 - **`tests/chip`** asks the chip as a firmware would, without one: the VLAN and
-  address tables, the flash's commands, its random number, and where the CPU's
-  frames go.
+  address tables, which addresses go with a port's link, the flash's commands,
+  its random number, and where the CPU's frames go.
 - **`tests/multicast`** follows a stream to an IP multicast group in the table,
   one that isn't, and one with an entry for a single sender.
 - **`tests/cpu`** has small programs for the 8051: its timers, asleep and
