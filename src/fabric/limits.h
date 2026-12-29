@@ -31,7 +31,10 @@
 //   a frame that it drops isn't learned;
 // - with flow control on (IGBW_PORT_FC_CTRL, 0x4c8c, a bit a port), it has the
 //   sender wait at these points, by PAUSE frames, and nothing is lost;
-// - what a port is to send out over its rate waits, after 32 KB at once.
+// - what a port is to send out over its rate waits, after 32 KB at once. But a
+//   mirror port's copies hold nobody up: of 1,100 frames of 1,000 bytes that
+//   came in 8 ms, with a limit of 10 Mbit/s, 70 were sent, the last of them 29 ms
+//   after the first. So some 28 can wait. Here 64 KB get through at once.
 //
 // Other than on the chip:
 // - Open vSwitch doesn't count the check sequence, so up to 7 % more gets
@@ -63,6 +66,7 @@ enum storm : u8 { STORM_BROADCAST = 0, STORM_GROUP = 1, STORM_UNICAST = 2, STORM
 // The limit's meter, its id 0 without one.
 of_meter limit_in(const switch_core &core, unsigned port);
 of_meter limit_out(const switch_core &core, unsigned port);
+of_meter limit_copies(const switch_core &core, unsigned port);	// a mirror port's copies pass this one first
 of_meter limit_storm(const switch_core &core, unsigned port, storm kind);
 
 // The tables of the limits (fabric/compiler.h), for these ports.

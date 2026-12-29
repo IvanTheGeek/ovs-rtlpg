@@ -17,7 +17,8 @@ makes of them (tests/flows.py):
   is trapped, a snooped multicast group;
 - a trunk group's frame is copied if OVS takes the copied port for it, and
   nothing is copied that a port without a link would have sent;
-- a copy passes the limits of the port it came in on and of the mirror port;
+- a copy passes the limits of the port it came in on and of the mirror port, and
+  before that one a meter for copies alone, which lets less through at once;
 - a mirror that has nothing to copy, or nowhere to, changes no flow.
 
 With --ofp, and the test standing in for Open vSwitch (tests/ofp), one write to
@@ -203,9 +204,19 @@ def with_limits(switch):
     limits = [(PASS, 0), (LIMIT_IN + 4 * B, LIMITED), *((LIMIT_OUT + 0x400 * p, LIMITED) for p in (A, B, M))]
     flows = switch(*limits, *mirror([B], [B]))
     got = [{NAME[who]: m for who, _, m in walk(flows, p, MAC[to]) if who in NAME} for p, to in ((B, "A"), (A, "B"), (B, "all"))]
-    IN, OUT_A, OUT_B, OUT_M = 101 + B, 201 + A, 201 + B, 201 + M
-    check(got == [{"A": [IN, OUT_A], "M": [IN, OUT_M]}, {"B": [OUT_B], "M": [OUT_M]}, {"A": [IN, OUT_A], "M": [IN, OUT_M]}],
-          f"a copy passes the limits of the port that the frame came in on and of M, and no other {got}")
+    IN, OUT_A, OUT_B, COPIES, OUT_M = 101 + B, 201 + A, 201 + B, 301 + M, 201 + M
+    check(got == [{"A": [IN, OUT_A], "M": [IN, COPIES, OUT_M]}, {"B": [OUT_B], "M": [COPIES, OUT_M]}, {"A": [IN, OUT_A], "M": [IN, OUT_M]}],
+          f"a copy passes the limits of the port that the frame came in on and of M, and before M's the one for copies, which a broadcast that M gets anyway doesn't {got}")
+
+    def meters(*regs):
+        """{meter: rate and burst} for these registers"""
+        found = {}
+        switch(*regs, meters=found)
+        return {int(k): v.split("rate=")[1].replace("burst_size=", "") for k, v in found.items()}
+    ten = LIMIT_OUT + 0x400 * M, 1 << 20 | 640		# 10 Mbit/s
+    got = [meters(ten, *mirror([B])), meters(ten, *mirror([], [B])), meters(ten, *mirror([B]), (0x4c8c, 1 << M)), meters(ten), meters(*mirror([B]))]	# 4c8c: flow control for what comes in
+    both = {201 + M: "10240 2560", 301 + M: "10240 525"}
+    check(got == [both, both, both, {201 + M: "10240 2560"}, {}], f"M may send 10 Mbit/s: 64 KB of copies get through at once, as on a switch, and more of the frames that would wait there. No mirror or no limit, no such meter {got}")
 
 
 def nothing_to_copy(switch):
@@ -410,8 +421,8 @@ def main():
     ap.add_argument("--rtlsim", default=os.path.join(HERE, "../../build/rtlsim"))
     a = ap.parse_args()
     with tempfile.TemporaryDirectory(prefix="rtlsim-mirror-") as d:
-        def switch(*regs, board=BOARD):
-            return compiled(a.rtlsim, os.path.join(d, "regs.bin"), [*BASE, *regs], board=board)
+        def switch(*regs, board=BOARD, meters=None):
+            return compiled(a.rtlsim, os.path.join(d, "regs.bin"), [*BASE, *regs], meters, board)
         as_the_chip(switch, "", SETUPS, CHIP)
         as_the_chip(switch, "VLAN 10, ", TAGGED_SETUPS, TAGGED, *host("A", A, 10), *host("B", B, 10), *ALL_OF_B)
         for test in (the_lowest, by_the_rule, in_a_group, with_limits, nothing_to_copy):

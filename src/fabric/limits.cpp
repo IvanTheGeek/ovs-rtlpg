@@ -12,7 +12,7 @@ enum : u16 {
 enum : u32 { ADM_IGMP = 0x01, ADM_RTKPKT = 0x02, ADM_BPDU = 0x04, ADM_RMA = 0x08, ADM_ARPREQ = 0x10, ADM_DHCP = 0x20 };
 // OpenFlow's numbers for the meters: the chip's own + 1, and those of the ports'
 // limits, which have none there, by the OpenFlow port
-enum : u32 { METER_CHIP = 1, METER_IN = 100, METER_OUT = 200 };
+enum : u32 { METER_CHIP = 1, METER_IN = 100, METER_OUT = 200, METER_COPIES = 300 };
 
 // A port's own limit. In kbit/s, and the bucket in kbit: 64 KB as on the chip, or
 // a quarter of a second's worth where that has the other end or the frames wait
@@ -30,6 +30,11 @@ of_meter limit_in(const switch_core &core, unsigned port)
 of_meter limit_out(const switch_core &core, unsigned port)
 {
 	return port_limit(METER_OUT + port + 1, core.reg(u16(EGBW_PORT_CTRL + 0x400 * port)), true);
+}
+
+of_meter limit_copies(const switch_core &core, unsigned port)
+{
+	return port_limit(METER_COPIES + port + 1, core.reg(u16(EGBW_PORT_CTRL + 0x400 * port)), false);
 }
 
 of_meter limit_storm(const switch_core &core, unsigned port, storm kind)

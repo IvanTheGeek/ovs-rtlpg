@@ -37,7 +37,8 @@
 // others work on the frame first, and then looks into
 //   9 the mirror port's copy, if one is wanted and the mirror port hasn't got the
 //     frame. Which of the two is so is noted in table 8, for the mirror port and
-//     for those whose sent frames are copied.
+//     for those whose sent frames are copied. With a limit on what the mirror
+//     port sends out, a copy passes a meter for copies here, and then that limit.
 // The frame keeps an 802.1Q tag from table 0 on; the CPU gets it tagged, as
 // the chip's CPU tag carries the VLAN, but a trapped one as it came in.
 // OpenFlow port numbers are physical port + 1; the CPU is port 9, the

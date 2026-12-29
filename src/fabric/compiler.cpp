@@ -481,6 +481,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		flow f = make(TABLE_MIRROR, 1);
 		f.meta = 1ull << MARK_COPY;
 		f.meta_mask = 1ull << MARK_COPY | 1ull << MARK_THERE;
+		f.meter = limit_copies(core, unsigned(mir.port));
 		f.actions.push_back({of_action::KEPT_TAG});
 		f.actions.push_back(out(1u << mir.port, limited_out));
 		fl.push_back(f);
