@@ -19,7 +19,7 @@ logged ("unmodelled").
 |---|---|---|
 | The 8051, at 31.25 M machine cycles a second | MAME's core; `tests/isa` compares its results with the host's | Register accesses, the packet DMA and flash reads take no time, so a real switch is somewhat slower |
 | Its three timers and its interrupts, asleep and awake (`tests/cpu`) | an 8052's manual, and the DS80C320's for the extra interrupts; measured on an RTL8373: the 200 Hz tick's rate, and that nothing in the chip raises the extra ones | Of a waiting extra interrupt with a high priority and a standard one with a low one, the standard one's handler begins first |
-| The serial port: what is typed comes in at the speed that the firmware sets | the 8051's manual; what gets lost of commands pasted at once measured on an RTL8372 | Without `--control`, what the firmware prints takes no time, and a character that it hasn't read yet waits, where a chip loses the next one |
+| The serial port: what is typed comes in at the speed that the firmware sets, from the first character on | the 8051's manual; what gets lost of commands pasted at once measured on an RTL8372 | Without `--control`, what the firmware prints takes no time, and a character that it hasn't read yet waits, where a chip loses the next one |
 | Code banks | from the firmware (its image builder and loader) | The bank stack at SFR 0xbb: assumed |
 | The flash chip: erase, program, page wrap, ids, a power cut at any step | its datasheet | |
 | Flash times, with `--flash-timing` or `--control` | datasheet, and writes measured on an RTL8373 (`src/sys/flashctl.h`) | Without either option everything is at once |
