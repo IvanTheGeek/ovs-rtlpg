@@ -218,6 +218,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/bank`** exercises code and constants in BANK1-3 called across banks.
 - **`tests/flashbusy`** checks the rule that banked code doesn't run while
   the flash is busy, and **`tests/cov`** the coverage dump.
+- **`tests/topo`** has `rtlswitch.py --topo` give each switch an address of
+  its own.
 - **`tests/fw`** drives a firmware image through control mode
   (`test_control.py`) and the early-reset hang model (`test_early_reset.py`).
 - **`tests/flash`** is the flash model's own test, on the host.
