@@ -155,9 +155,9 @@ come back if a half-applied update ever shows.
 Built:
 | Table | Job | From |
 |---|---|---|
-| 0 classify | BPDUs, LACP and LLDP as the chip is told (`src/sys/rma.h`): a trapped one → the CPU alone, as it came in, a dropped one nowhere, and both on to table 2 for their source to be learned; a port that isn't forwarding takes in BPDUs only; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RMA*_CONF`, `MSTP_STATES`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
+| 0 classify | BPDUs, LACP and LLDP as the chip is told (`src/sys/rma.h`): a trapped one → the CPU alone, as it came in, a dropped one nowhere, and both on to table 2 for their source to be learned; a port that isn't forwarding takes in BPDUs only, and while it is learning, every frame goes on to table 2 for its source to be learned; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RMA*_CONF`, `MSTP_STATES`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
 | 1 learn | (VID, src MAC) known on this in_port → on; else also a copy to the controller | L2 table |
-| 2 L2 | what table 0 trapped or dropped ends here; trapped IGMP → the CPU alone, as the frame came in; known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, L2 table, untag mask |
+| 2 L2 | what table 0 trapped or dropped ends here, and what came in on a learning port; trapped IGMP → the CPU alone, as the frame came in; known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, L2 table, untag mask |
 | 3 flood | the VLAN's members the isolation mask allows: tagged ones and the CPU first, then `pop_vlan` and the untagged ones | VLAN table |
 | 4 to 8 limits | what a port takes in (4), storm control (5, and 6 for known groups), what a port sends out (7), the port that OVS picked of a trunk group (8): only where a port has such a limit, and the tables above look there by a `resubmit` | `IGBW_*`, `EGBW_PORT_CTRL`, `STORM_*`, the chip's meters |
 
@@ -218,10 +218,10 @@ of its own in metadata, and leaves the register alone if a lower one's is set.
 Open vSwitch has mirrors of its own, but no OpenFlow message sets them, and the
 port that such a mirror sends to gets nothing else; the chip's does.
 
-Still to do: per-port learning off, the learning port state (it learns nothing
-here), the egress tag mode (`VLAN_PORT_EGR_TAG`), and the firmware's static
-entries for 01:80:c2:00:00:00. Unknowns: the ageing time register (300 s,
-`--ageing S` for tests), and whether a full L2 table floods (it does here).
+Still to do: per-port learning off, the egress tag mode (`VLAN_PORT_EGR_TAG`),
+and the firmware's static entries for 01:80:c2:00:00:00. Unknowns: the ageing
+time register (300 s, `--ageing S` for tests), and whether a full L2 table
+floods (it does here).
 
 Note: `isolate P PORTS` writes exactly that mask, without the CPU port, so
 port P can't reach the switch's own address afterwards. That's the

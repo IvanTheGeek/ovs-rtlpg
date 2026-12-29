@@ -234,7 +234,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, the port counters, loop detection, BPDUs, LACP and LLDP, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, its random number, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, the port counters, loop detection, BPDUs, LACP and LLDP, spanning tree's port states, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, its random number, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -269,6 +269,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/rma`** follows BPDUs, LACP and LLDP frames through the compiled
   flows, and by the ways around them: forwarded, trapped to the CPU, dropped,
   and their source learned.
+- **`tests/stp`** has a port in each of spanning tree's states: what comes in
+  and goes out there, and whether its sender is learned.
 - **`tests/trunk`** does the same with a trunk group: a frame goes out of one of
   its ports, and never back into it.
 - **`tests/phy`** switches a port's PHY off and on: its link, its frames, and
