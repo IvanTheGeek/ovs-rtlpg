@@ -72,7 +72,9 @@ public:
 	// Drops the entries of the ports in mask: when the firmware flushes them,
 	// and when a port loses its link, the learned ones. That a chip does the
 	// latter by itself was seen on an RTL8373, whose count of a port's
-	// addresses went to 0 as the port went down (RTLPlayground, 706dea6).
+	// addresses went to 0 as the port went down (RTLPlayground, 706dea6),
+	// and on an RTL8372. In Realtek's driver, bit 4 of L2_CTRL (0x5350,
+	// LINKDOWN_AGEOUT) turns it off; it was 0 on the RTL8372.
 	void flush(u16 mask, bool dynamic_only);
 	// Bumped by every change to the VLAN or L2 table.
 	u64 version = 0;

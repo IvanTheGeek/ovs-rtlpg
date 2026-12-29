@@ -7,8 +7,8 @@ The image sets the switch up, with a static address on a port, and idles.
 Under --control, frames teach the L2 table more of them there and on another
 port. Then the first port loses its link, or gets another speed, for which a
 real link goes and comes back: what was learned there is gone, and nothing
-else is. The firmware can have the chip forget a port's addresses, too, which
-is the same code here.
+else is, but not while the firmware has the chip keep them. It can have the
+chip forget a port's addresses, too, which is the same code here.
 
 With --ofp, the test stands in for Open vSwitch, which has flows for each
 address in the table. They go with the link, too, and a frame that was on its
@@ -174,6 +174,16 @@ def main():
             teach(Q, A)
             forget(1 << P, 4)
             check(table(), {A: Q}, "the first port's, and the static ones with them")
+            teach(P, B)
+            poke(reg(0x5350, 1 << 4))		# L2_CTRL
+            sim.link(P, False)
+            sim.link(Q, True, "100m")
+            check(table(), {A: Q, B: P}, "the firmware has the chip keep them: neither a lost link nor another speed takes any")
+            poke(reg(0x5350, 0))
+            sim.link(P, True)
+            check(table(), {A: Q, B: P}, "it no longer does, and the first port's link comes back: that takes none")
+            sim.link(P, False)
+            check(table(), {A: Q}, "the link goes again: gone")
         switch(a.rtlsim, path, os.path.join(d, "s"))
 
     print(f"test_link_down: {'ALL PASS' if not failures else f'{failures} FAILED'}")
