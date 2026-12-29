@@ -14,9 +14,10 @@ The image is an endless loop. A learned host is still known
 and no longer once its learn flow really went: its idle timeout has run out,
 or someone deleted it. Then its next frame has it learned again.
 
-1,000 new hosts at once are learned together, not with a compile for each.
+1,000 new hosts at once are learned together, not with a compile for each, and
+none is lost when the switch is slow to read what rtlsim makes of them.
 """
-import argparse, os, socket, struct, subprocess, sys, tempfile, threading, time
+import argparse, fcntl, os, select, socket, struct, subprocess, sys, tempfile, termios, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 HELLO, ECHO_REQUEST, ECHO_REPLY, PACKET_IN, FLOW_REMOVED, PORT_STATUS, FLOW_MOD, BARRIER_REQUEST, METER_MOD = 0, 2, 3, 10, 11, 12, 14, 20, 29
@@ -131,11 +132,17 @@ class Switch:
         return next((f, c) for f, c in self.flows.items() if f[0] == LEARN and mac in f[2])
 
     def burst(self, port, macs):
-        """A frame from each, all in one go. Returns how often rtlsim compiled its flows for them."""
+        """A frame from each, all in one go, and rtlsim's answers are only read once they fill the connection, as by a switch
+        that is slow: it has to wait then, and to lose none. Returns how often it compiled its flows for them."""
         before = self.compiles
         data = b"".join(self.packet_in(port, m) for m in macs) + self.message(ECHO_REQUEST)
         t = threading.Thread(target=self.sock.sendall, args=(data,))	# rtlsim answers while it reads
         t.start()
+        select.select([self.sock], [], [], 10)		# until the first of them, or the connection's end
+        came = None
+        while (waiting := struct.unpack("i", fcntl.ioctl(self.sock, termios.FIONREAD, bytes(4)))) != came:		# bytes to be read
+            came = waiting
+            time.sleep(0.05)
         self.take()
         t.join()
         self.sync()
