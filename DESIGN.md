@@ -179,7 +179,9 @@ firmware's `l2` command, which reads the L2 table through `TBL_CTRL`, shows
 exactly what OVS forwards by, with no conversion from flow dumps. The chip's
 count of each port's learned addresses is taken from that table, too. The cost
 is the first frame of every new source going through the controller. The CPU's
-own frames get the same lookup in the NIC model, against the same tables.
+own frames get the same lookup in the NIC model, against the same tables, and
+leave only by ports that are forwarding; those for a port the firmware names,
+such as BPDUs, by any.
 
 **A trunk group (LAG) is one port** (`src/sys/trunk.h`, from `TRK_MBR_CTRL`).
 Wherever the flows send a frame to one, OVS picks the member: its `bundle`
