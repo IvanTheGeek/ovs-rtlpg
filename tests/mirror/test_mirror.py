@@ -363,6 +363,10 @@ def by_itself(rtlsim, d):
         got = *got, cpu_sends(ports=[B])
         sim.link(B)
         check(got == ({"B": None}, {"B": None}, {}), f"M blocked, or without a link: only to B; for B alone, which has no link: nowhere {got}")
+        regs(*vlan(7, (A, B)), *host("B", B), state(B, BLOCKING))		# forgotten with the link
+        got = cpu_sends(vid=7), cpu_sends("B"), cpu_sends(ports=[B])
+        regs(state(B, 3))
+        check(got == ({"A": None}, {}, {"B": None, "M": None}), f"B blocked: a broadcast and one to B don't leave there, so M gets no copy; one for B alone does {got}")
 
         # loop probes
         regs((RLDP, 0x01), *vlan(1, (A, B)), *vlan(7, (A,), (B,)))

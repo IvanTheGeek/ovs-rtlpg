@@ -136,6 +136,10 @@ def main():
             got = cpu_sends(), cpu_sends(to=MAC)
             check(got == ([3, 4, 5, B, 8], [B]), f"port {A}'s cable pulled: the broadcast takes port {B}, and so does the other {got}")
             sim.link(A)
+            reg(STATES, 0xfffff & ~(3 << 2 * A) | 1 << 2 * A)
+            got = cpu_sends(), cpu_sends(to=MAC)
+            reg(STATES, 0xfffff)
+            check(got == ([3, 4, 5, B, 8], [B]), f"port {A} blocked by spanning tree: the broadcast takes port {B}, and so does the other {got}")
             probe = b"\xff" * 6 + b"\x00\xe0\x4c\0\0\0" + b"\x88\x99\x23" + b"\x01\x02\x03\x04\x05\x06" + b"\0" * 39
             for port, want in ((P, [3, 5, A, 8]), (B, [3, 4, 5, 8])):
                 sim.nic_inject(port, probe)
