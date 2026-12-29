@@ -206,7 +206,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, BPDUs, LACP and LLDP, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, BPDUs, LACP and LLDP, spanning tree's port states, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -226,6 +226,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/rma`** follows BPDUs, LACP and LLDP frames through the compiled
   flows, and by the ways around them: forwarded, trapped to the CPU, dropped,
   and their source learned.
+- **`tests/stp`** has a port in each of spanning tree's states: what comes in
+  and goes out there, and whether its sender is learned.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 

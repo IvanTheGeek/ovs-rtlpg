@@ -57,10 +57,11 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	std::vector<unsigned> ports;
 	for (auto &p : b.ports)
 		ports.push_back(p.phys);
-	// MSTP_STATES, 2 bits a port: 11 forwarding; 01 blocking, 10 learning and
-	// 00 disabled all forward nothing (learning would learn: not modelled).
-	// The CPU port always forwards.
-	auto forwarding = [&](unsigned p) { return p == CPU_PORT || (core.reg(MSTP_STATES) >> (2 * p) & 3) == 3; };
+	// MSTP_STATES, 2 bits a port: 11 forwarding; 10 learning, 01 blocking and
+	// 00 disabled all forward nothing, and of these only learning learns:
+	// measured on an RTL8372. The CPU port always forwards.
+	auto state = [&](unsigned p) { return p == CPU_PORT ? 3 : core.reg(MSTP_STATES) >> (2 * p) & 3; };
+	auto forwarding = [&](unsigned p) { return state(p) == 3; };
 	auto isolation = [&](unsigned p) -> u64 {
 		u64 m = core.reg(PORT_ISOLATION + 4 * p) & 0x3ff;
 		for (unsigned q : ports)
@@ -71,12 +72,18 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 
 	// 0: a port that isn't forwarding takes in only BPDUs, which reach the CPU
 	// (silicon: "BPDUs reach the CPU even on a blocked port"; LACP doesn't,
-	// unless it is trapped, below).
+	// unless it is trapped, below). While it is learning, every frame goes on
+	// for its source to be learned, as one does that the chip keeps, below.
 	for (unsigned p : ports) {
 		if (forwarding(p))
 			continue;
+		std::vector<of_action> learn;
+		if (state(p) == 2)
+			learn = {{of_action::MARK, MARK_KEPT}, {of_action::RESUBMIT, TABLE_CLASSIFY}};
 		flow drop = make(TABLE_CLASSIFY, 250);
 		drop.in_port = p + 1;
+		drop.meta_mask = learn.empty() ? 0 : 1ull << MARK_KEPT;
+		drop.actions = learn;
 		fl.push_back(drop);
 		flow bpdu = make(TABLE_CLASSIFY, 260);
 		bpdu.in_port = p + 1;
@@ -84,6 +91,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		bpdu.dst = {0x01, 0x80, 0xc2, 0x00, 0x00, 0x00};
 		bpdu.meta_mask = 1ull << MARK_KEPT;	// one that is trapped has been there
 		bpdu.actions.push_back({of_action::CONTROLLER});
+		bpdu.actions.insert(bpdu.actions.end(), learn.begin(), learn.end());
 		fl.push_back(bpdu);
 	}
 	// 0: the reserved multicast addresses that the firmware has the chip trap

@@ -17,7 +17,7 @@ does and follows a frame through the flows that rtlsim makes of them
   frames are dropped until a firmware says otherwise.
 
 Whatever becomes of it, the switch learns who sent it, in the frame's VLAN, as an
-RTL8372 does; but not from a port that isn't forwarding, nor where the port
+RTL8372 does; but not from a port that is disabled or blocked, nor where the port
 takes no other frame with that tag. Once it is known, no more copy is made for that.
 
 And the CPU gets the same by the ways that go around the flows: --control's
@@ -123,7 +123,8 @@ def main():
                   f"{proto}, {', '.join(fates)}: its source is learned, in the port's VLAN without a tag or with a priority tag, else in the tag's {got}")
             got = {f: [learned(proto, act, {STATES: 0xfffff & ~(3 << 2 * P) | state << 2 * P}, cpu=cpu) for state in range(3)]
                    + [learned(proto, act, FROM_TAGGED, cpu=cpu), learned(proto, act, NOT_IN_IT, 2, cpu)] for f, (act, cpu) in fates.items()}
-            check(all(x == [[]] * 5 for x in got.values()), f"{proto}: not from a port that isn't forwarding, nor one that takes no other frame like it {got}")
+            check(all(x == [[], [], [1], [], []] for x in got.values()),
+                  f"{proto}: not from a port that is disabled or blocked, but from one in the learning state; not from one that takes no other frame like it {got}")
             got = {f: way(proto, act, cpu=cpu, more=KNOWN) for f, (act, cpu) in fates.items()}
             check(set(got.pop("forwarded")) == others and got == {"trapped": [("cpu", None)], "trapped to no port": [], "dropped": []},
                   f"{proto}, from a known source: no copy to learn it from, else the same {got}")
