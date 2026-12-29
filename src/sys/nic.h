@@ -31,9 +31,13 @@
 // "Switched" frames get the L2 lookup here, against the chip's tables: a
 // unicast MAC the L2 table knows goes to its port, anything else floods its
 // VLAN (the frame's tag, or the CPU port's PVID) to the members with a peer,
-// with the VLAN's untag mask applied on egress. receive() takes a frame if
-// its VLAN has the CPU as a member; with OVS (fabric/fabric.h) the flows have
-// already decided that, and the frame comes tagged.
+// with the VLAN's untag mask applied on egress. None leaves by a port that
+// isn't forwarding (MSTP_STATES): seen on an RTL8372 with a broadcast and a
+// port that was disabled, blocking or learning; assumed for a unicast. What
+// goes to a pmask does, or no BPDU would ever leave by a blocked port.
+// receive() takes a frame if its VLAN has the CPU as a member; with OVS
+// (fabric/fabric.h) the flows have already decided that, and the frame comes
+// tagged.
 #ifndef RTLSIM_NIC_H
 #define RTLSIM_NIC_H
 
@@ -103,6 +107,7 @@ private:
 	void tx_send();
 	void forward(std::vector<u8> f);
 	u16 pvid(unsigned port) const;
+	u16 forwarding(u16 ports) const;
 	void update_irq();
 	void note(const char *dir, unsigned port, const std::vector<u8> &f);
 

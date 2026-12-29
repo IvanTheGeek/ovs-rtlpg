@@ -10,6 +10,8 @@ By RTLPlayground's doc/CpuPort.md and rtl837x_nic.c:
   and it leaves with a tag or without, as the VLAN has it for the port;
 - with the CPU tag it goes to the ports the tag names, or with ALLOW set where
   it would go anyway, but to no others; with KEEP it leaves as it is;
+- one that is switched doesn't leave by a port that spanning tree has disabled,
+  blocking or learning, as an RTL8372 has it; one for a port the tag names does;
 - one that is too short, too long, or sent while sending is off goes nowhere.
 
 And a neighbour's loop probe is passed on by the chip itself, with the VLAN's
@@ -103,6 +105,44 @@ def told(rtlsim):
         check(got == ({Q: tagged}, {Q: plain}), "without one, at a port that has the VLAN tagged: it gets the tag, but with KEEP none")
 
 
+def blocked(rtlsim):
+    with Cpu(rtlsim) as c:
+        def states(port, s):
+            """MSTP_STATES: 0 disabled, 1 blocking, 2 learning, 3 forwarding; every other port forwards"""
+            c.write(0x5310, 0xfffff & ~(3 << 2 * port) | s << 2 * port)
+        count = lambda: int(c.cmd("nic stats").split("tx_dropped ")[1].split()[0])
+        plain, known = frame(), frame(KNOWN)
+        allowed, named = (frame(tags=cpu_tag(p), size=68) for p in (ALLOW | 1 << P | 1 << Q, 1 << P | 1 << Q))
+        for s, name in enumerate(("disabled", "blocking", "learning")):
+            states(Q, s)
+            got = c.send(plain), c.send(known), count()
+            check(got == ({P: plain, R: plain}, {}, s + 1),
+                  f"a port that is {name}: a broadcast goes to the others, a frame to an address there nowhere, "
+                  f"and that is counted {[sorted(x) for x in got[:2]]}")
+            got = c.send(allowed), c.send(named)
+            check(got == ({P: plain}, {P: plain, Q: plain}),
+                  f"with the CPU tag: with ALLOW not there either, but if the tag names it, as for a BPDU {[sorted(x) for x in got]}")
+        states(R, 1)
+        got = c.send(plain), c.send(known)
+        check(got == ({P: plain, Q: plain}, {Q: known}),
+              f"that port forwards again, and another blocks: a broadcast and the other frame leave by it {[sorted(x) for x in got]}")
+        c.write(0x5310, 0)
+        got = c.send(plain), c.send(named), count()
+        check(got == ({}, {P: plain, Q: plain}, 4),
+              f"no port forwards: a broadcast goes nowhere, and that is counted; the frame that names its ports leaves "
+              f"{[sorted(x) for x in got[:2]]}")
+        every = range(9)
+        c.write(0x5cb8, vlan(every, every))
+        c.write(0x5cac, 1 << 16 | 3 << 8 | 3)
+        for p in every:
+            c.link(p)
+        got = []
+        for p in every:
+            states(p, 1)
+            got.append(sorted(c.send(plain)))
+        check(got == [[q for q in every if q != p] for p in every], f"each of the nine ports blocks in turn: a broadcast leaves by the other eight {got[0]}")
+
+
 def dropped(rtlsim):
     with Cpu(rtlsim) as c:
         count = lambda: int(c.cmd("nic stats").split("tx_dropped ")[1].split()[0])
@@ -128,4 +168,4 @@ def probe(rtlsim):
 
 
 if __name__ == "__main__":
-    sys.exit(results("test_cpu_frames", switched, told, dropped, probe))
+    sys.exit(results("test_cpu_frames", switched, told, blocked, dropped, probe))

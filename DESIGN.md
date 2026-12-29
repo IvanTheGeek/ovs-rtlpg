@@ -155,7 +155,8 @@ FLOW_REMOVED ages the entry out. So the firmware's `l2` command, which reads
 the L2 table through `TBL_CTRL`, shows exactly what OVS forwards by, with no
 conversion from flow dumps. The cost is the first frame of every new source
 going through the controller. The CPU's own frames get the same lookup in
-the NIC model, against the same tables.
+the NIC model, against the same tables, and leave only by ports that are
+forwarding; those for a port the firmware names, such as BPDUs, by any.
 
 Still to do (phase 5): STP port states and traps (`MSTP_STATES`, `RMA_*`),
 LAG (`select` groups from `TRK_*`), mirroring, storm control and rate

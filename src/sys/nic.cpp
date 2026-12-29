@@ -7,7 +7,7 @@ enum : u16 {
 	NIC_BUFFSIZE_TX = 0x7844, NIC_RXBUFF_RX = 0x7848, NIC_RXCMD = 0x784c, NIC_TXCMD = 0x7850,
 	NIC_INT_STS = 0x7854, NIC_INT_MSK = 0x7858, RX_CTRL = 0x785c, TX_CTRL = 0x7860,
 	NIC_RX_BUFF_DATA = 0x7874, CPU_RX_CURR_PKT = 0x787c, NIC_RX_CURR_PKT = 0x7880, NIC_TX_CURR_PKT = 0x7884, CPU_TX_CURR_PKT = 0x7890,
-	PVID_BASE = 0x4e1c,
+	PVID_BASE = 0x4e1c, MSTP_STATES = 0x5310,
 };
 enum : u8 { SFR_DATA_L = 0xb3, SFR_DATA_H, SFR_RING_L, SFR_RING_H, SFR_CTRL };
 enum : u32 { NIC_INT_RXIS = 0x02 };
@@ -119,6 +119,15 @@ u16 cpu_nic::pvid(unsigned port) const
 {
 	u32 v = m_core.reg(PVID_BASE + (port >> 1) * 4);
 	return (port & 1 ? v >> 12 : v) & 0xfff;
+}
+
+// Those of the ports that forward: 11 in MSTP_STATES, 2 bits a port.
+u16 cpu_nic::forwarding(u16 ports) const
+{
+	for (unsigned p = 0; p < CPU_PORT; p++)
+		if ((m_core.reg(MSTP_STATES) >> (2 * p) & 3) != 3)
+			ports &= ~(1u << p);
+	return ports;
 }
 
 void cpu_nic::rx_write(unsigned off, const u8 *p, size_t n)
@@ -287,6 +296,7 @@ void cpu_nic::forward(std::vector<u8> f)
 			dest = (vlan & VLAN_VALID) ? vlan & 0x3ff & ~(1u << CPU_PORT) : 0;
 		if (cpu_tag)
 			dest &= pmask;
+		dest = forwarding(dest);
 	}
 	dest &= peers;
 	if (!dest) {
