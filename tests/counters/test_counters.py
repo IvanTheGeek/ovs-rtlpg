@@ -93,18 +93,20 @@ class Counters:
     def read(self, seen=lambda: True, idle=lambda: time.sleep(0.01)):
         """{(port, counter): value}, as the image reads them a few of its rounds after `seen`. A time to wait
         wouldn't do: on a busy machine the simulator can take longer than that for a single round"""
-        n, goal, end = 8 * len(READ), None, time.monotonic() + 30
-        while (goal is None or len(self.said) < goal) and time.monotonic() < end:
+        n, goal, end = 8 * len(READ), None, time.monotonic() + 60
+        while goal is None or len(self.said) < goal:
+            if time.monotonic() > end:
+                raise RuntimeError("what takes far less on any machine hasn't come within a minute")
             idle()
             while select.select([self.p.stdout], [], [], 0)[0]:
                 got = os.read(self.p.stdout.fileno(), 1 << 20)
                 if not got:
-                    return {}
+                    raise RuntimeError("rtlsim has ended")
                 self.said += got
             if goal is None and seen():
                 goal = (len(self.said) // n + 4) * n
         last = self.said[len(self.said) // n * n - n:][:n]
-        return dict(zip(READ, struct.unpack(f">{len(READ)}Q", last))) if last else {}
+        return dict(zip(READ, struct.unpack(f">{len(READ)}Q", last)))
 
 
 def expected(port, phy, frames_in, bytes_in, frames_out, bytes_out):
@@ -187,9 +189,10 @@ def switch(rtlsim, path, sock):
         got = c.read(ovs.again(), ovs.run)
         wrong = differ(got, expected(P, True, 7, 520 + 208, 8, 728 + 64))
         check(not wrong, f"a port that is made anew counts from 0 there, and on here {wrong or ''}")
-        c.read(ovs.again(7), ovs.run)
-        gap = min(b - a for a, b in zip(ovs.asked[-7:], ovs.asked[-6:]))		# others can be longer on a busy machine
-        check(0.2 < gap < 0.35, f"rtlsim asks about four times a second (the shortest wait of six: {gap:.2f} s)")
+        gap = lambda: min(b - a for a, b in zip(ovs.asked, ovs.asked[1:]))
+        while gap() >= 0.35 and len(ovs.asked) < 40:		# on a busy machine every one of a few can take longer
+            c.read(ovs.again(), ovs.run)
+        check(0.2 < gap() < 0.35, f"rtlsim asks about four times a second (the shortest wait of {len(ovs.asked) - 1}: {gap():.2f} s)")
         ports = ovs.ports
         ovs.sock.close()
         c.read()
