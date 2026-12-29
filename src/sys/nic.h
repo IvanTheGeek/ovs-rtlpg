@@ -33,7 +33,8 @@
 // VLAN (the frame's tag, or the CPU port's PVID) to the members with a peer,
 // with the VLAN's untag mask applied on egress. None leaves by a port that
 // isn't forwarding (MSTP_STATES): seen on an RTL8372 with a broadcast and a
-// port that was disabled, blocking or learning; assumed for a unicast. What
+// port that was disabled, blocking or learning, and with a web page's answer
+// while spanning tree had the page's own port closed. What
 // goes to a pmask does, or no BPDU would ever leave by a blocked port.
 // receive() takes a frame if its VLAN has the CPU as a member; with OVS
 // (fabric/fabric.h) the flows have already decided that, and the frame comes
