@@ -23,21 +23,33 @@
 //   s. The burst is in frames then; in bytes with a rate in kbit/s, as 84
 //   frames of 109 bytes got through in 5 s at 1 kbit/s and a burst of 8,192.
 //
+// A port's own limit has no burst that a firmware sets. Measured on an RTL8372,
+// with frames at 2.5 Gbit/s and limits of 1, 10 and 100 Mbit/s:
+// - a port that drops what is over its rate lets 64 KB in at once, whatever the
+//   rate: 66 frames of 1,000 bytes, or 632 of 100. Then it takes in nothing
+//   until 32 KB have come back, 35 frames of 1,000 bytes at a time. The source of
+//   a frame that it drops isn't learned;
+// - with flow control on (IGBW_PORT_FC_CTRL, 0x4c8c, a bit a port), it has the
+//   sender wait at these points, by PAUSE frames, and nothing is lost;
+// - what a port is to send out over its rate waits, after 32 KB at once.
+//
 // Other than on the chip:
 // - Open vSwitch doesn't count the check sequence, so up to 7 % more gets
 //   through when the frames are short;
-// - with flow control on (IGBW_PORT_FC_CTRL, 0x4c8c), the chip has the sender
-//   slow down by PAUSE frames. Here a port drops what is over its rate;
+// - nothing can wait here: it is dropped. So with flow control, and on the way
+//   out, a limit lets a quarter of a second at the rate through at once, 64 KB
+//   at least. TCP then gets 96 % of a limit of 4 Mbit/s, as doc/bandwidth.md
+//   measured on a switch; with 64 KB there, it got 59 %;
+// - a port that drops takes a frame in as soon as there is room for that one;
 // - the chip looks at a port's own limit and a storm's side by side, so with
 //   both, less than either gets through. Here the lower one decides, as on the
 //   chip with flow control;
-// - a storm's burst is 10 ms at the rate or more, whatever the chip's meter has,
-//   as Open vSwitch fills its own only once a millisecond.
-// Not known: how large the bucket of a port's own limit is, which no firmware
-// sets. Here it holds a quarter of a second at the rate, and 64 KB at least.
-// TCP then gets 96 % of a limit of 4 Mbit/s, as doc/bandwidth.md measured on a
-// switch; with 64 KB there, it got 59 %. Nor whether the chip learns the source
-// of a frame that is over a limit: here it does for a storm's, not for a port's.
+// - Open vSwitch fills a meter only once a millisecond, and late on a busy
+//   machine. So a storm's burst is 10 ms at the rate or more, whatever the
+//   chip's meter has, and a port that drops lets 5 ms at the rate in at once,
+//   where that is more than 64 KB: over 100 Mbit/s.
+// Not known: whether the chip learns the source of a frame that is over a
+// storm's limit. Here it does.
 #ifndef RTLSIM_LIMITS_H
 #define RTLSIM_LIMITS_H
 

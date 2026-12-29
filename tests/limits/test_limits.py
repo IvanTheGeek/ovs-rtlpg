@@ -10,6 +10,8 @@ rtlsim makes of them, and at which of them a frame passes (tests/flows.py):
   for the kinds of frames that a register names;
 - one on what it sends out by the frames that leave there, each port's on its
   own, a trunk group's port among them;
+- how much either lets through at once goes by the rate, and for what comes in
+  also by whether the port drops the rest or has the sender wait;
 - a storm limit by the kind of frames that it is for, and by no other;
 - a meter's rate and burst are the register's, in frames or in kbit.
 
@@ -25,7 +27,7 @@ from test_ofp import FLOW_MOD, METER_ADD, METER_DELETE, METER_MOD, METER_MODIFY,
 
 P, Q, R, FAR = 4, 5, 6, 8	# physical. FAR has its storm meters in the kind's second register
 ON = 1 << 20			# a port's own limit: beside the rate, in steps of 16 kbit/s
-PASS, IN, OUT = 0x4c10, 0x4c18, 0x1c34			# RTLPlayground's RTL837X_IGBW_CTRL, IGBW_PORT_CTRL, EGBW_PORT_CTRL
+PASS, IN, WAIT, OUT = 0x4c10, 0x4c18, 0x4c8c, 0x1c34	# RTLPlayground's RTL837X_IGBW_CTRL, IGBW_PORT_CTRL, IGBW_PORT_FC_CTRL, EGBW_PORT_CTRL
 VLAN_CTRL, FILTER, TRUNK, LOOKUP, MISS = 0x4e14, 0x4e18, 0x4f38, 0x5350, 0x4f78
 STORM, METER_OF, RATE, BURST, FRAMES = 0x54e4, 0x54f4, 0x5cf0, 0x5df0, 0x5ef0
 BROADCASTS, GROUP, UNICASTS, MULTICASTS = range(4)	# the kinds, by number
@@ -57,7 +59,8 @@ def on_the_wire(rtlsim, d):
     meters = {105: (KBPS, *DROP, 1024, 525), A + 1: (PPS, *DROP, 100, 100), C + 1: (KBPS, *DROP, 500, 66)}
     MODIFY, ADD, DELETE = (METER_MOD, METER_MODIFY), (METER_MOD, METER_ADD), (METER_MOD, METER_DELETE)
     FLOW = FLOW_MOD, 0
-    steps = [("what a port takes in: the meter changes, and no flow", (IN + 4 * P, ON | 128), {105: (KBPS, *DROP, 2048, 525)}, [MODIFY]),
+    steps = [("what a port takes in: the meter changes, and no flow", (IN + 4 * P, ON | 640), {105: (KBPS, *DROP, 10240, 525)}, [MODIFY]),
+             ("that it has the sender wait, and doesn't drop the rest", (WAIT, 1 << P), {105: (KBPS, *DROP, 10240, 2560)}, [MODIFY]),
              ("a storm meter's rate", (RATE + 4 * A, 200), {A + 1: (PPS, *DROP, 200, 100)}, [MODIFY]),
              ("its burst", (BURST + 4 * A, 300), {A + 1: (PPS, *DROP, 200, 300)}, [MODIFY]),
              ("its unit", (FRAMES, 0), {A + 1: (KBPS, *DROP, 200, 3)}, [MODIFY]),
@@ -133,8 +136,18 @@ def main():
         got = passes(switch((IN + 4 * P, ON | 64), (PASS, 0), *filtering)[0], P, vid=1)
         check(got == [105], f"nor does one with a tag get around it when the port filters VLANs {got}")
         got = [switch((IN + 4 * p, ON | r))[1].get(101 + p) for p, r in ((3, 0), (FAR, 0xfffff))]
-        check(got == ["kbps burst bands=type=drop rate=1 burst_size=525", "kbps burst bands=type=drop rate=16777200 burst_size=4194300"],
+        check(got == ["kbps burst bands=type=drop rate=1 burst_size=525", "kbps burst bands=type=drop rate=16777200 burst_size=83886"],
               f"a rate of 0, which Open vSwitch can't take, and the highest {got}")
+
+        def at_once(limit, waits):
+            """How much a port's limit lets through at once, in kbit, by the steps of its rate: from 16 kbit/s to 1 Gbit/s"""
+            return [int(meter.split("=")[-1]) for r in (1, 64, 640, 6400, 6600, 62500) for meter in switch((limit, ON | r), (WAIT, waits))[1].values()]
+        got = at_once(IN + 4 * P, 0x3ff & ~(1 << P))
+        check(got == [525] * 4 + [528, 5000], f"a port that drops what is over its limit: 64 KB get in at once, as on a switch, but 5 ms at the rate or more, with which Open vSwitch can hold it {got}")
+        got = at_once(IN + 4 * P, 1 << P)
+        check(got == [525, 525, 2560, 25600, 26400, 250000], f"one that has the sender wait, which can't be had here: a quarter of a second at the rate, for TCP to get it {got}")
+        got = at_once(OUT + 0x400 * P, 0), at_once(OUT + 0x400 * P, 0x3ff)
+        check(got == ([525, 525, 2560, 25600, 26400, 250000],) * 2, f"what it sends out would wait, too, whatever it does with what comes in {got[0]}")
         kinds = {"IGMP": dict(dl_type="0x0800", nw_proto="2"), "Realtek's own": dict(dl_type="0x8899"), "BPDU": dict(dst="01:80:c2:00:00:00"),
                  "LLDP": dict(dst="01:80:c2:00:00:0e"), "ARP request": dict(dl_type="0x0806", arp_op="1"),
                  "ARP reply": dict(dl_type="0x0806", arp_op="2"), "to a DHCP server": dict(ip="255.255.255.255", tp_dst="67"),

@@ -20,7 +20,7 @@ static const struct { u16 reg; u8 n = 1; u16 step = 4; } s_inputs[] = {
 	{0x4f38, 4},		// sys/trunk.h
 	{0x6048, 2},		// sys/mirror.h
 	// fabric/limits.h: a port's own, storm control's, and the chip's 64 meters
-	{0x4c10}, {0x4c18, 9}, {0x1c34, 9, 0x400}, {0x54e4, 4}, {0x54f4, 8}, {0x5cf0, 64}, {0x5df0, 64}, {0x5ef0, 2},
+	{0x4c10}, {0x4c18, 9}, {0x4c8c}, {0x1c34, 9, 0x400}, {0x54e4, 4}, {0x54f4, 8}, {0x5cf0, 64}, {0x5df0, 64}, {0x5ef0, 2},
 };
 
 fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
