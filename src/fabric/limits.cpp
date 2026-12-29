@@ -5,7 +5,7 @@
 #include <algorithm>
 
 enum : u16 {
-	IGBW_CTRL = 0x4c10, IGBW_PORT_CTRL = 0x4c18, EGBW_PORT_CTRL = 0x1c34,
+	IGBW_CTRL = 0x4c10, IGBW_PORT_CTRL = 0x4c18, IGBW_PORT_FC_CTRL = 0x4c8c, EGBW_PORT_CTRL = 0x1c34,
 	STORM_CTRL = 0x54e4, STORM_MIDX = 0x54f4, METER_RATE = 0x5cf0, METER_BURST = 0x5df0, METER_MODE = 0x5ef0,
 };
 // IGBW_CTRL: what comes in without being limited
@@ -14,21 +14,22 @@ enum : u32 { ADM_IGMP = 0x01, ADM_RTKPKT = 0x02, ADM_BPDU = 0x04, ADM_RMA = 0x08
 // limits, which have none there, by the OpenFlow port
 enum : u32 { METER_CHIP = 1, METER_IN = 100, METER_OUT = 200 };
 
-// A port's own limit. In kbit/s, and the bucket in kbit
-static of_meter port_limit(u32 id, u32 reg)
+// A port's own limit. In kbit/s, and the bucket in kbit: 64 KB as on the chip, or
+// a quarter of a second's worth where that has the other end or the frames wait
+static of_meter port_limit(u32 id, u32 reg, bool waits)
 {
 	u32 const rate = (reg & 0xfffff) * 16;
-	return reg >> 20 & 1 ? of_meter{id, false, std::max(rate, 1u), std::max(rate / 4, 525u)} : of_meter{};
+	return reg >> 20 & 1 ? of_meter{id, false, std::max(rate, 1u), std::max(rate / (waits ? 4 : 200), 525u)} : of_meter{};
 }
 
 of_meter limit_in(const switch_core &core, unsigned port)
 {
-	return port_limit(METER_IN + port + 1, core.reg(u16(IGBW_PORT_CTRL + 4 * port)));
+	return port_limit(METER_IN + port + 1, core.reg(u16(IGBW_PORT_CTRL + 4 * port)), core.reg(IGBW_PORT_FC_CTRL) >> port & 1);
 }
 
 of_meter limit_out(const switch_core &core, unsigned port)
 {
-	return port_limit(METER_OUT + port + 1, core.reg(u16(EGBW_PORT_CTRL + 0x400 * port)));
+	return port_limit(METER_OUT + port + 1, core.reg(u16(EGBW_PORT_CTRL + 0x400 * port)), true);
 }
 
 of_meter limit_storm(const switch_core &core, unsigned port, storm kind)
