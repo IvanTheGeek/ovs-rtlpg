@@ -55,6 +55,7 @@ none does, the fault is likely in this branch.
 | `tests/chip`: the VLAN and address tables, the flash's commands, and where the CPU's frames go | `chip-tests` | |
 | `tests/multicast`: where an IP multicast stream goes | `multicast-tests`, on top of `trunk-groups` | |
 | `tests/cpu`: the 8051's timers to the cycle, asleep and awake, and its extra interrupts. Two faults in what RTLPlayground doesn't use are fixed with it: a split Timer 0 stood still in a sleep, and an extra interrupt didn't end one | `cpu-tests`, on top of `sleep-keeps-time` | |
+| `tests/fw/test_control.py` on a firmware whose serial ring drops what finds it full: the paste overruns a ring of any size, and the check's line says whether the ring wraps or drops. With RTLPlayground's ring of 16 it pastes and expects what it did | `ring-that-drops` | |
 
 `make test` has a test for each change, but for the VM and the last three under "Using it". The firmware tests that go
 with some of them are in [IvanTheGeek/rtlpg-tests](https://github.com/IvanTheGeek/rtlpg-tests), on its branch of the
@@ -63,4 +64,4 @@ same name.
 Our changes are under the same MIT license as the rest ([LICENSE](LICENSE)). `third_party/mame/`, which we don't change,
 stays under its own, BSD-3-Clause.
 
-Written and tested with Claude Opus 5.6.
+Written and tested with Claude Opus 5.6; `ring-that-drops` with Claude Fable 5.2.
