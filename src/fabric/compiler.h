@@ -63,7 +63,8 @@ enum : u8 {
 	TABLE_LIMIT_IN = 4, TABLE_STORM = 5, TABLE_STORM_GROUP = 6, TABLE_LIMIT_OUT = 7, TABLE_PICKED = 8, TABLE_MIRROR = 9,
 };
 
-std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b,
+// links: the ports that have one, bit n physical port n
+std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b, u16 links,
 				const fabric_config &cfg = {});
 
 // The flow set, its meters first, one a line, in a stable order.

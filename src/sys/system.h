@@ -61,6 +61,7 @@ public:
 	static constexpr int LINK_DOWN = -1, HALF = 8;
 	void set_link(unsigned phys_port, int speed);
 	int link(unsigned phys_port) const;
+	u16 links() const;		// the ports that have one, bit n physical port n
 	bool phy_down(unsigned phys_port) const { return (m_copper >> phys_port & 1) && !(m_offer[phys_port] & m_other[phys_port]); }
 	std::function<void(unsigned phys_port)> phy_switched;
 
@@ -191,7 +192,7 @@ private:
 	u8 offer(u8 phy) const;
 	void negotiate(u8 phy);
 	void phy_status(u8 phy);
-	void link_changed(unsigned phys_port);
+	void link_changed(unsigned phys_port, bool was);	// was: it had one before
 	bool m_int0_pulse = false;
 	bool m_window_off = false;		// bank window unmapped: the flash is busy
 	u64 m_reported_op = ~0ull;		// the operation (its start) last reported

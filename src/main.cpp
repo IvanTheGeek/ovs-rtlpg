@@ -626,7 +626,7 @@ int main(int argc, char **argv)
 	if (cov_file && !cov_bits.dump(cov_file))
 		fprintf(stderr, "rtlsim: cannot write %s\n", cov_file);
 	if (print_flows)
-		printf("\n--- flows\n%s", flows_text(compile_flows(sys.core(), sys.tables(), sys.board_info(), fcfg)).c_str());
+		printf("\n--- flows\n%s", flows_text(compile_flows(sys.core(), sys.tables(), sys.board_info(), sys.links(), fcfg)).c_str());
 	sys.flash().sync();
 	fflush(stdout);
 	// bank findings win over the ordinary ends (halted, cycles spent, input

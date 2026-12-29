@@ -1,6 +1,7 @@
 // system.cpp - see system.h.
 #include "sys/system.h"
 #include "sys/report.h"
+#include "sys/trunk.h"
 
 #include <bit>
 #include <sstream>
@@ -172,7 +173,7 @@ void rtl837x_system::negotiate(u8 p)
 	bool const was = link(p) != LINK_DOWN, was_down = phy_down(p);
 	m_offer[p] = off ? 0 : offer(p);
 	if (was || link(p) != LINK_DOWN)
-		link_changed(p);
+		link_changed(p, was);
 	if (phy_switched && phy_down(p) != was_down)
 		phy_switched(p);
 }
@@ -237,11 +238,8 @@ void rtl837x_system::model_links()
 	};
 	m_core.on_write(0x5f88, [this](u32 v) { return m_core.reg(0x5f88) & ~v; });
 	m_core.on_read(0x63e8, [this](u32 v) {
-		u32 up = 0;
-		for (unsigned i = 0; i < 10; i++)
-			if (link(i) != LINK_DOWN)
-				up |= i < 8 ? 1u << (16 + i) : 1u << (i - 8 + 8);
-		return (v & ~0x00ff0300u) | up;
+		u32 const up = links();
+		return (v & ~0x00ff0300u) | (up & 0xff) << 16 | (up & 0x300);
 	});
 	m_core.on_read(0x63f0, [this](u32) {
 		u32 v = 0;
@@ -317,6 +315,14 @@ void rtl837x_system::model_code_ram_load()
 		});
 }
 
+u16 rtl837x_system::links() const
+{
+	u16 up = 0;
+	for (unsigned p = 0; p < 10; p++)
+		up |= u16(link(p) != LINK_DOWN) << p;
+	return up;
+}
+
 void rtl837x_system::set_link(unsigned phys_port, int speed)
 {
 	if (phys_port >= 10 || m_link[phys_port] == speed)
@@ -326,7 +332,7 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 	if (speed != LINK_DOWN)
 		m_other[phys_port] = UP_TO[speed & 7] & (speed & HALF ? HALVES : 0xff);
 	if (was || link(phys_port) != LINK_DOWN)
-		link_changed(phys_port);
+		link_changed(phys_port, was);
 }
 
 int rtl837x_system::link(unsigned p) const
@@ -339,9 +345,12 @@ int rtl837x_system::link(unsigned p) const
 	return both ? OFFERS[std::bit_width(both) - 1].speed : LINK_DOWN;
 }
 
-void rtl837x_system::link_changed(unsigned phys_port)
+void rtl837x_system::link_changed(unsigned phys_port, bool was)
 {
-	m_tables.flush(1u << phys_port, true);	// for another speed, too: the link goes in between
+	// what its trunk group learned goes with the last link, for another speed, too: the link goes in between
+	u16 const group = trunk_ports(m_core, phys_port);
+	if (was && !(links() & group & ~(1u << phys_port)) && !(m_core.reg(0x5350) & 0x10))	// L2_CTRL (sys/tables.h)
+		m_tables.flush(group, true);
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
 	if (m_copper >> phys_port & 1)
 		phy_status(u8(phys_port));

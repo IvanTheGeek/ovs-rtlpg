@@ -29,10 +29,10 @@ def write_image(path, regs, end):
                                        for s, v in sfrs(*r)) + end)
 
 
-def compiled(rtlsim, image, regs, meters=None, board=BOARD):
+def compiled(rtlsim, image, regs, meters=None, board=BOARD, args=()):
     """The flows for these registers: [(table, priority, match fields, actions)]. Puts the meters into a dict, if given one."""
     write_image(image, regs, HALT)
-    out = subprocess.run([rtlsim, "--image", image, "--board", board, "--print-flows", "--quiet"],
+    out = subprocess.run([rtlsim, "--image", image, "--board", board, "--print-flows", "--quiet", *args],
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout
     if meters is not None:
         meters.update(re.findall(r"^meter=(\d+) (.*)$", out, re.M))

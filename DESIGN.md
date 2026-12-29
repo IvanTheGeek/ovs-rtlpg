@@ -174,20 +174,22 @@ it its flows, one compile for all that a poll brought. The learn flow's
 `idle_timeout` is the ageing time, and its FLOW_REMOVED ages the entry out;
 one for a flow installed before OVS connected anew doesn't (each installation
 has a cookie of its own). A port that loses its link takes the entries learned
-on it along, as on the chip. So the firmware's `l2` command, which reads
-the L2 table through `TBL_CTRL`, shows exactly what OVS forwards by, with no
-conversion from flow dumps. The chip's count of each port's learned addresses
-is taken from that table, too. The cost is the first frame of every new source
-going through the controller. The CPU's own frames get the same lookup in
-the NIC model, against the same tables.
+on it along, as on the chip, and a trunk group's go with its last link. So the
+firmware's `l2` command, which reads the L2 table through `TBL_CTRL`, shows
+exactly what OVS forwards by, with no conversion from flow dumps. The chip's
+count of each port's learned addresses is taken from that table, too. The cost
+is the first frame of every new source going through the controller. The CPU's
+own frames get the same lookup in the NIC model, against the same tables.
 
 **A trunk group (LAG) is one port** (`src/sys/trunk.h`, from `TRK_MBR_CTRL`).
 Wherever the flows send a frame to one, OVS picks the member: its `bundle`
 action hashes the frame's MACs, VLAN, IP addresses and TCP ports, and takes a
 port that has a link. Table 0 puts the ingress port's group into metadata: the
 group is left out of where the port's frames may go, and table 1 knows an
-address on all of its ports. The frames that rtlsim switches itself, the CPU's
-and other switches' loop probes, take the lowest member with a link.
+address on all of its ports, or, once its own port has lost its link, on that
+one alone, so that the next frame takes it to another. The frames that rtlsim
+switches itself, the CPU's and other switches' loop probes, take the lowest
+member with a link.
 
 **A limit is an OVS meter** (`src/fabric/limits.h`, which also says what is
 known of the chip's and where OVS's differ): a port's rate in and out

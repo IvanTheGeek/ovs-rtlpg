@@ -39,6 +39,8 @@ private:
 	// link after the first frame that it brings, 1 ms or up to 16 on a busy
 	// machine, so the address is learned once it does. Or the link just went,
 	// and OVS still had the frame: then no link comes, and it is forgotten.
+	// While another port of its trunk group has a link, it is learned at once:
+	// what the port had learned would have stayed.
 	struct early {
 		std::chrono::steady_clock::time_point at;
 		unsigned port;
