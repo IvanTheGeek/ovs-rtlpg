@@ -55,6 +55,7 @@ public:
 	void set_link(unsigned phys_port, int speed);
 	int link(unsigned phys_port) const { return phys_port < 10 ? m_link[phys_port] : LINK_DOWN; }
 	u16 links() const;		// the ports that have one, bit n physical port n
+	u16 linked() const;		// ... or are in a trunk group with one that has
 
 	// What drives a GPIO input pin (0-63) from outside; pins nobody drives
 	// read 1 (pulled up), so an empty SFP cage reads "no module".
@@ -147,6 +148,8 @@ private:
 	void model_los();
 	void model_pse();
 	void model_code_ram_load();
+	void model_trunks();
+	void forget(u16 ports);
 	u8 busy_read(u32 flash_addr, u16 addr, bool code, bool cpu);
 
 	rtl837x_cpu m_cpu;

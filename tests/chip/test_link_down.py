@@ -9,7 +9,8 @@ port. Then the first port loses its link, or gets another speed, for which a
 real link goes and comes back: what was learned there is gone, and nothing
 else is, but not while the firmware has the chip keep them. It can have the
 chip forget a port's addresses, too, which is the same code here.
-The ports of a trunk group (src/sys/trunk.h) keep theirs until its last link goes.
+The ports of a trunk group (src/sys/trunk.h) keep theirs until its last link goes,
+or until the firmware takes one that has none out of the group.
 
 With --ofp, the test stands in for Open vSwitch, which has flows for each
 address in the table. They go with the link, too, and a frame that was on its
@@ -228,8 +229,8 @@ def main():
             forget(1 << P | 1 << Q)
             check(table(), {S: P}, "both ports'")
 
-            def group(ports):
-                poke(reg(0x4f38, ports))		# TRK_MBR_CTRL
+            def group(ports, number=0):
+                poke(reg(0x4f38 + 4 * number, ports))		# TRK_MBR_CTRL
             group(1 << P | 1 << Q)
             teach(P, B)
             teach(Q, A)
@@ -252,14 +253,42 @@ def main():
             teach(P, B)
             teach(Q, A)
             sim.link(P, False)
+            group(1 << P | 1 << Q)
+            check(table(), {S: P, A: Q, B: P}, "a port of the group has no link, and the firmware sets the same group again: nothing goes")
             group(1 << Q)
-            check(table(), {S: P, A: Q, B: P}, "a port without a link is taken out of the group: it keeps its addresses (assumed)")
-            sim.link(Q, False)
-            check(table(), {S: P, B: P}, "then the other's link goes: only its own are gone")
+            check(table(), {S: P, A: Q}, "it takes that port out: what the port learned is gone, and only that")
+            sim.link(P, True)
+            teach(P, B)
+            group(1 << P | 1 << Q)
+            group(1 << Q)
+            check(table(), {S: P, A: Q, B: P}, "a port that has a link is taken out: its addresses stay (assumed)")
+            group(1 << P | 1 << Q)
+            sim.link(P, False)
+            group(1 << P)
+            check(table(), {S: P, A: Q}, "the one with the link is taken out: what the other learned, which has none, is gone")
+            sim.link(P, True)
+            teach(P, B)
+            sim.link(P, False)
+            check(table(), {S: P, A: Q}, "alone in its group, the first port loses its link: gone as well")
+            group(0)
+            sim.link(P, True)
+            group(1 << P | 1 << Q, 3)
+            teach(P, B)
+            sim.link(P, False)
+            group(1 << Q, 3)
+            check(table(), {S: P, A: Q}, "the last of the four groups, a port without a link taken out: gone")
+            poke(reg(0x5350, 1 << 4))		# L2_CTRL
+            sim.link(P, True)
+            group(1 << P | 1 << Q, 3)
+            teach(P, B)
+            sim.link(P, False)
+            group(1 << Q, 3)
+            check(table(), {S: P, A: Q, B: P}, "the same while the firmware has the chip keep them: they stay")
+            poke(reg(0x5350, 0))
+            group(0, 3)
             sim.link(P, True)
             sim.link(P, False)
-            check(table(), {S: P}, "a link for the first port, and gone again: its own are, too")
-            group(0)
+            check(table(), {S: P, A: Q}, "and go with its next link")
             sim.link(P, True)
             sim.link(Q, True)
             teach(Q, A)

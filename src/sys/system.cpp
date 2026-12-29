@@ -26,6 +26,7 @@ rtl837x_system::rtl837x_system(std::unique_ptr<flash_controller> flash, const bo
 	model_gpio();
 	model_pse();
 	model_code_ram_load();
+	model_trunks();
 	m_cpu.start();
 	m_cpu.space(AS_PROGRAM).set_external([this](offs_t a) { return code_read(a, true); }, [](offs_t, u8) {});
 	m_cpu.space(AS_DATA).set_external([this](offs_t a) { return xdata_r(a, true); }, [this](offs_t a, u8 d) { xdata_w(a, d); });
@@ -225,6 +226,15 @@ u16 rtl837x_system::links() const
 	return up;
 }
 
+u16 rtl837x_system::linked() const
+{
+	u16 const up = links();
+	u16 ports = 0;
+	for (unsigned p = 0; p < 10; p++)
+		ports |= u16(bool(up & trunk_ports(m_core, p))) << p;
+	return ports;
+}
+
 void rtl837x_system::set_link(unsigned phys_port, int speed)
 {
 	if (phys_port >= 10 || m_link[phys_port] == speed)
@@ -233,12 +243,34 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 	m_link[phys_port] = speed;
 	// what its trunk group learned goes with the last link, for another speed, too: the link goes in between
 	u16 const group = trunk_ports(m_core, phys_port);
-	if (was && !(links() & group & ~(1u << phys_port)) && !(m_core.reg(0x5350) & 0x10))	// L2_CTRL (sys/tables.h)
-		m_tables.flush(group, true);
+	if (was && !(links() & group & ~(1u << phys_port)))
+		forget(group);
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
 	model_los();
 	m_cpu.set_int0(true);		// the falling edge IT0 waits for; released after a slice
 	m_int0_pulse = true;
+}
+
+// What these ports have learned goes, unless the firmware has the chip keep it (L2_CTRL, sys/tables.h).
+void rtl837x_system::forget(u16 ports)
+{
+	if (!(m_core.reg(0x5350) & 0x10))
+		m_tables.flush(ports, true);
+}
+
+// A port without a link that is taken out of its trunk group has lost the group's link, too, and with it what it learned
+// (sys/trunk.h). So have those left behind without one when the last port that has it leaves.
+void rtl837x_system::model_trunks()
+{
+	for (unsigned g = 0; g < TRUNKS; g++) {
+		u16 const reg = u16(TRK_MBR_CTRL + 4 * g);
+		m_core.on_write(reg, [this, reg](u32 v) {
+			u16 const had = linked();
+			m_core.set_reg(reg, v);
+			forget(had & ~linked());
+			return v;
+		});
+	}
 }
 
 bool rtl837x_system::set_sfp(unsigned slot, const std::vector<u8> &eeprom)
