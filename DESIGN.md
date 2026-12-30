@@ -157,6 +157,11 @@ flooded in between is lost on all ports: 260 of 164,000 frames in 640 such
 changes, with eight switches running at once. What a copied port sends gets
 lost in the same way while a mirror is switched on or off, more rarely.
 
+It reads while it waits for room to send. OVS reads nothing while 100 of its own
+answers and notices wait for room, so each could wait for the other once some
+hundred hosts come or go at the same time: the whole simulated switch stood
+still, until OVS gave up after 10 s.
+
 Built:
 | Table | Job | From |
 |---|---|---|

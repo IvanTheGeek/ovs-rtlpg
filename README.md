@@ -260,7 +260,8 @@ for what they need, not for a time that should be enough.
 - **`tests/counters`** has a port's counters read as a firmware reads them,
   while frames pass on the wire or by Open vSwitch's count.
 - **`tests/ofp`** stands in for OVS on the OpenFlow connection: which hosts
-  stay learned when OVS connects anew, and that many new ones are learned at once.
+  stay learned when OVS connects anew, that many new ones are learned at once, and
+  that rtlsim reads while it waits to send.
 - **`tests/uart`** measures how fast typed characters come in: as fast as the
   serial line has them, and the first one takes its time as well.
 - **`tests/fw`** drives a firmware image through control mode

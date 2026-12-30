@@ -256,14 +256,19 @@ void of_controller::send(u8 type, const std::vector<u8> &body, u32 xid)
 	put32(m, xid ? xid : m_xid++);
 	m.insert(m.end(), body.begin(), body.end());
 	size_t done = 0;
-	while (done < m.size()) {
+	while (m_conn >= 0 && done < m.size()) {
 		ssize_t n = ::send(m_conn, m.data() + done, m.size() - done, MSG_NOSIGNAL);
 		if (n < 0 && (errno == EINTR || errno == EAGAIN)) {
-			// the switch is slow to read: wait for room rather than drop
-			fd_set w;
-			FD_ZERO(&w);
-			FD_SET(m_conn, &w);
-			select(m_conn + 1, nullptr, &w, nullptr, nullptr);
+			// The switch is slow to read: wait for room rather than drop. And read
+			// meanwhile: OVS doesn't while 100 of its answers and notices are waiting,
+			// so each would wait for the other, until OVS gives up after 10 s.
+			fd_set r, w;
+			FD_ZERO(&r);
+			FD_SET(m_conn, &r);
+			w = r;
+			select(m_conn + 1, &r, &w, nullptr, nullptr);
+			if (FD_ISSET(m_conn, &r))
+				receive();		// the switch may be gone then
 			continue;
 		}
 		if (n <= 0) {
@@ -272,6 +277,18 @@ void of_controller::send(u8 type, const std::vector<u8> &body, u32 xid)
 		}
 		done += n;
 	}
+}
+
+// Read what the switch has sent. False if there is no more, or no switch.
+bool of_controller::receive()
+{
+	u8 buf[65536];
+	ssize_t const n = read(m_conn, buf, sizeof buf);
+	if (n > 0)
+		m_in.insert(m_in.end(), buf, buf + n);
+	else if (n == 0 || (errno != EAGAIN && errno != EINTR))
+		drop();
+	return n > 0;
 }
 
 // A new connection: hello, then replace the flow table with the table-miss
@@ -441,33 +458,28 @@ void of_controller::poll()
 			fprintf(stderr, "OF: switch connected\n");
 		start();
 	}
-	u8 buf[65536];
-	for (;;) {
-		ssize_t n = read(m_conn, buf, sizeof buf);
-		if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) {
-			drop();
-			return;
-		}
-		if (n < 0)
-			break;
-		m_in.insert(m_in.end(), buf, buf + n);
-	}
+	while (receive())
+		;
+	if (m_conn < 0)
+		return;
+	std::vector<u8> const in = std::move(m_in);
+	m_in.clear();				// for what send() reads while these are handled
 	size_t at = 0;
-	while (m_in.size() - at >= 8) {
-		u16 const len = get16(&m_in[at + 2]);
+	while (in.size() - at >= 8) {
+		u16 const len = get16(&in[at + 2]);
 		if (len < 8) {
 			fprintf(stderr, "rtlsim: OpenFlow message of length %u, dropping the switch\n", len);
 			drop();
 			return;
 		}
-		if (m_in.size() - at < len)
+		if (in.size() - at < len)
 			break;
-		handle(m_in[at + 1], get32(&m_in[at + 4]), &m_in[at + 8], len - 8);
+		handle(in[at + 1], get32(&in[at + 4]), &in[at + 8], len - 8);
 		if (m_conn < 0)
 			return;
 		at += len;
 	}
-	m_in.erase(m_in.begin(), m_in.begin() + at);
+	m_in.insert(m_in.begin(), in.begin() + at, in.end());
 	if (!m_counts_asked && std::chrono::steady_clock::now() >= m_counts_next)
 		ask_counts();
 }
