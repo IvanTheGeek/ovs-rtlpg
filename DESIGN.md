@@ -139,6 +139,11 @@ installs only the difference to what is installed (adds, strict deletes);
 the plan was an OpenFlow bundle with replace-flows semantics, and that can
 come back if a half-applied update ever shows.
 
+It reads while it waits for room to send. OVS reads nothing while 100 of its own
+answers and notices wait for room, so each could wait for the other once some
+hundred hosts come or go at the same time: the whole simulated switch stood
+still, until OVS gave up after 10 s.
+
 Built (phase 4, Fabric I):
 | Table | Job | From |
 |---|---|---|

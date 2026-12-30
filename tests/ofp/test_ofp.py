@@ -13,8 +13,11 @@ The image is an endless loop. A learned host is still known
 
 and no longer once its learn flow really went: its idle timeout has run out,
 or someone deleted it. Then its next frame has it learned again.
+
+With 300 hosts, OVS has as many notices to send. While they wait for room it
+reads nothing, so rtlsim has to read them while it waits to send its rules.
 """
-import argparse, os, socket, struct, subprocess, sys, tempfile, time
+import argparse, os, select, socket, struct, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 HELLO, ECHO_REQUEST, ECHO_REPLY, PACKET_IN, FLOW_REMOVED, FLOW_MOD = 0, 2, 3, 10, 11, 14
@@ -79,12 +82,30 @@ class Switch:
         self.sync()
         return next((f, c) for f, c in self.flows.items() if f[0] == LEARN and mac in f[2])
 
+    @staticmethod
+    def removed(flow_cookie, reason):
+        (table, priority, match), cookie = flow_cookie
+        return (cookie + struct.pack("!HBBIIHHQQ", priority, reason, table, 0, 0, 300, 0, 0, 0)
+                + match + bytes(-len(match) % 8))
+
     def notice(self, flow_cookie, reason):
         """OVS's notice that a flow went, whatever is in the table by now"""
-        (table, priority, match), cookie = flow_cookie
-        self.send(FLOW_REMOVED, cookie + struct.pack("!HBBIIHHQQ", priority, reason, table, 0, 0, 300, 0, 0, 0)
-                  + match + bytes(-len(match) % 8))
+        self.send(FLOW_REMOVED, self.removed(flow_cookie, reason))
         self.sync()
+
+    def notices(self, flows, reason):
+        """Its notices of many: the first half of all, up to the middle of a notice, at once, and the rest when rtlsim is sending its
+        rules for those, with room for a few at a time. Until all are through, it reads nothing. False if rtlsim doesn't take them"""
+        bodies = [self.removed(f, reason) for f in flows]
+        b = b"".join(struct.pack("!BBHI", 4, FLOW_REMOVED, 8 + len(b), 1) + b for b in bodies)
+        try:
+            self.sock.sendall(b[:len(b) // 2 + 20])
+            select.select([self.sock], [], [], 10)
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1)
+            self.sock.sendall(b[len(b) // 2 + 20:])
+        except TimeoutError:
+            return False
+        return True
 
     def goes(self, flow_cookie, reason):
         """The flow goes, not by rtlsim's doing, and OVS tells"""
@@ -111,7 +132,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rtlsim", default=os.path.join(HERE, "../../build/rtlsim"))
     a = ap.parse_args()
-    h1, h2, h3, h4 = (bytes.fromhex(f"0200000000{i:02x}") for i in (1, 2, 3, 4))
+    h1, h2, h3, h4, h5 = (bytes.fromhex(f"0200000000{i:02x}") for i in (1, 2, 3, 4, 5))
     with tempfile.TemporaryDirectory(prefix="rtlsim-ofp-") as d:
         image, path = os.path.join(d, "loop.bin"), os.path.join(d, "ofp.sock")
         with open(image, "wb") as f:
@@ -144,6 +165,35 @@ def main():
             sw.frame(P, h4)
             check(gone and sw.known(h4, P),
                   "a learn flow deleted by hand: its host is aged out, and learned again from its next frame")
+
+            def reconnect():
+                nonlocal sw
+                sw.sock.close()
+                sw = connect(path)
+
+            def still_known(old, reason):
+                """OVS tells of all these flows before it reads on. How many of the hosts are known then? -1: rtlsim doesn't take it"""
+                if not sw.notices(old, reason):
+                    return -1
+                sw.sync()
+                return sum(sw.known(m, P) for m in many)
+
+            many = [bytes((2, 0, 0, 1, i >> 8, i & 0xff)) for i in range(300)]
+            old = [sw.frame(P, m) for m in many]
+            reconnect()
+            n = still_known(old, DELETE)
+            check(n == 300, f"300 hosts, and a new connection: OVS tells of all their old flows before it reads on, and they are still known {n}")
+            reconnect()
+            old = [sw.frame(P, m) for m in many]
+            for f, _ in old:
+                del sw.flows[f]
+            n = still_known(old, IDLE_TIMEOUT)
+            check(n == 0, f"their idle timeouts: OVS tells of all before it reads on, and they are aged out {n}")
+            reconnect()
+            sw.notices([sw.frame(P, m) for m in many], IDLE_TIMEOUT)
+            reconnect()
+            sw.frame(P, h5)
+            check(sw.known(h5, P), "the same, and the connection breaks before OVS reads on: the next one works")
         finally:
             p.terminate()
             p.wait()

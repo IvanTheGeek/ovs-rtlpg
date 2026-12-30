@@ -49,6 +49,7 @@ public:
 
 private:
 	void send(u8 type, const std::vector<u8> &body, u32 xid = 0);
+	bool receive();
 	void handle(u8 type, u32 xid, const u8 *body, size_t len);
 	void port(const u8 *p, bool deleted);
 	void start();
