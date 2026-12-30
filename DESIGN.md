@@ -434,7 +434,9 @@ ip, extra args), links and hosts (ip, vlan). Each
 switch keeps its own namespace and OVS, so a cable is a veth pair rather
 than a patch port: one end is a port of each bridge, and pulling it (`ip
 link set END down`) takes the carrier from both sides, as a real cable
-does. A loop in the topology floods until the firmware blocks a port of it:
+does. On a busy machine OVS 3.5.0 can miss that for good, but not if its
+namespace has an address, so `lo` is up there.
+A loop in the topology floods until the firmware blocks a port of it:
 turn STP or loop detection on before cabling one.
 
 ## Testing

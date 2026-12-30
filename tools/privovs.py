@@ -39,6 +39,9 @@ class Ovs:
         return self.run("ovs-ofctl", "-O", "OpenFlow13", *args).stdout
 
     def start(self):
+        # Without any address in its namespace, OVS 3.5.0 can miss for good that
+        # a port went down (rtlpg-tests, net/test_topo.py): lo gives it one.
+        self.run("ip", "link", "set", "lo", "up")
         subprocess.run(["ovsdb-tool", "create", f"{self.d}/conf.db", SCHEMA], check=True, capture_output=True)
         self.run("/usr/sbin/ovsdb-server", f"{self.d}/conf.db", f"--remote=punix:{self.d}/db.sock",
                  f"--pidfile={self.d}/ovsdb.pid", "--detach", f"--log-file={self.d}/ovsdb.log")
