@@ -354,6 +354,14 @@ void switch_tables::table_done()
 	m_core.set_reg(TBL_CTRL, m_busy.ctrl & ~TBL_EXECUTE);
 }
 
+void switch_tables::restart()
+{
+	m_busy.on = false;
+	m_vlan.fill(0);
+	m_l2.assign(L2_MAX, {});
+	version++;
+}
+
 void switch_tables::flush_exec(u32 ctrl)
 {
 	u16 const mask = ctrl & 0x3ff;

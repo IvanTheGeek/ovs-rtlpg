@@ -116,7 +116,9 @@ traced. Registers that need behaviour get a handler:
   and read-back is filled from the table.
 - **Link and port status**: from the PHY model.
 - **MIB counters** (`STAT_*`): from OVS port and flow stats.
-- **Reset** (`REG_RESET`, chip reset): resets the CPU; flash and the PHY state persist.
+- **Reset** (`REG_RESET`, chip reset): resets the CPU, and puts the registers
+  and the tables back to their start, as at power-on; flash, xdata and the PHY
+  state persist.
 - **Random number** (`RAND_NUM*`), the seconds counter.
 
 **Boot-time state:** seed the register file from a register dump taken on

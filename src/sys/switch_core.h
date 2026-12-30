@@ -33,6 +33,10 @@ public:
 
 	u32 reg(u16 addr) const;
 	void set_reg(u16 addr, u32 v) { m_reg[addr] = v; }
+	// restart() is a chip reset: every register is again as keep_start() found
+	// it, at power-on. SerDes and PHY registers stay as they are.
+	void keep_start() { m_start = m_reg; }
+	void restart() { m_reg = m_start; }
 	u16 phy(u8 phy, u8 mmd, u16 reg) const;
 	// Everything stored (what was written, or seeded), for a dump: registers
 	// by address; SerDes and PHY registers by key (sds: id << 24 | page << 16
@@ -72,7 +76,7 @@ private:
 	void note(u16 addr, bool write, u32 v);
 
 	u8 m_sfr[256] = {};
-	std::unordered_map<u16, u32> m_reg;
+	std::unordered_map<u16, u32> m_reg, m_start;
 	std::unordered_map<u32, u16> m_sds, m_phy;
 	std::unordered_map<u16, std::function<u32(u32)>> m_rhook, m_whook;
 	std::set<u16> m_seen;
