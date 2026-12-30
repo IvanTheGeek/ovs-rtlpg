@@ -9,7 +9,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 from rtlsim_ctl import Sim
 
-BOARD = os.path.join(HERE, "../../boards/swgt024_v2_0_unmanaged.json")	# 3-8 the ports, 9 the CPU's
+BOARD, COPPER = (os.path.join(HERE, f"../../boards/{b}.json") for b in ("swgt024_v2_0_unmanaged", "hasivo_s600w_4gt_2xgt_se"))
+# Physical 3-8 are the ports, 9 the CPU's. On BOARD 3 and 8 are SFP cages, which have no link without a module; COPPER has none
 failures = 0
 
 
@@ -20,12 +21,12 @@ def check(cond, msg):
 
 
 class Chip(Sim):
-    def __init__(self, rtlsim, args=()):
+    def __init__(self, rtlsim, args=(), board=BOARD):
         self.files = tempfile.TemporaryDirectory(prefix="rtlsim-chip-")
         image = self.file("loop.bin")
         with open(image, "wb") as f:
             f.write(b"\x00\x40" + b"\x00\x80\xfd")		# the header; nop, sjmp to the nop
-        super().__init__(image, board=BOARD, rtlsim=rtlsim, args=["--quiet", *args])
+        super().__init__(image, board=board, rtlsim=rtlsim, args=["--quiet", *args])
 
     def file(self, name):
         return os.path.join(self.files.name, name)

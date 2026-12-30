@@ -287,6 +287,10 @@ class Sim:
     def link(self, port, up=True, speed=None):
         self.cmd(f"link {port} {'up' if up else 'down'}" + (f" {speed}" if up and speed else ""))
 
+    def sfp(self, slot, eeprom=None):
+        """A module in SFP cage slot, by its EEPROM of 256 or 512 bytes. Without one: it is pulled"""
+        self.cmd(f"sfp {slot} {eeprom.hex() if eeprom else 'empty'}")
+
     def checks(self):
         out = []
         for l in self.block("checks"):

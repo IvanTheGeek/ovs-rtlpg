@@ -24,7 +24,7 @@ logged ("unmodelled").
 | The flash chip: erase, program, page wrap, ids, a power cut at any step | its datasheet | |
 | Flash times, with `--flash-timing` or `--control` | datasheet, and writes measured on an RTL8373 (`src/sys/flashctl.h`) | Without either option everything is at once |
 | Banked code reads 0 while the flash is busy | measured, RTL8373 | |
-| Values after a reset: port states, loop detection, the trap's port, LACP frames dropped, the longest frame | measured (`seed_chip()`, `src/sys/system.cpp`) | Every other register reads 0 until it is written |
+| Values after a reset: port states, loop detection, the trap's port, LACP frames dropped, the longest frame, both SerDes off | measured (`seed_chip()`, `src/sys/system.cpp`) | Every other register reads 0 until it is written |
 | The random number: 48 bits, the same ones until the firmware asks for others | measured, RTL8372 (`src/sys/switch_core.cpp`) | What it is before the first time: 0 here. Every run of rtlsim has the same ones, so that a test can be repeated |
 | A reset before the switch is set up hangs the chip (`--early-reset-hang`) | measured, RTL8373 | Why it hangs isn't known; the end of the firmware's set-up stands in for it |
 
@@ -52,6 +52,7 @@ logged ("unmodelled").
 | Links: a copper port is up at the best speed and duplex that it and its cable's other end offer, and down at both ends if they have nothing in common or the firmware has the port switched off | measured, RTL8372, by RTLPlayground's users, and at half duplex as well (`negotiate()`, `src/sys/system.cpp`) | The 2 to 4 seconds a real link takes to come up; a forced speed, with negotiation off, which only the firmware's cable test uses; errors, anything analog |
 | The other end of a cable offers all speeds up to the one it is given (`--link`; 1G without) at both duplexes, or at half only, as a hub (`100m-half`) | assumed | Pause and EEE, which it never offers. Two simulated switches don't tell each other what they are set to: each sees such an other end |
 | What a copper port's PHY says: its offer, the other end's, the link, its speed and duplex | Linux's driver and the firmware read it alike, and it fits what users of real switches have posted | Master, pause and crossover read 0 there |
+| Links: an SFP cage's port is up with a module in the cage and its SerDes in any mode but off, and else down at both ends; the cage's LOS pin goes by the other end's light alone | measured, RTL8372, with a DAC from cage to cage (`cage_off()`, `src/sys/system.cpp`) | The 1 to 3 seconds such a link takes to come up; that the mode has to suit the module and the other end; an SFP module for copper, which has a PHY of its own, so that what is on it keeps its link |
 | SFP cages: the pins, a module's EEPROM and readings | from the firmware | Writes to a module |
 | The RTL8238B, a PoE controller: takes its firmware image | what the firmware expects of it (`src/sys/rtl8238b.h`) | Everything about power |
 

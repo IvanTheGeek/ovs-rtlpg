@@ -107,7 +107,7 @@ regression tests, and ucsim on the same binaries.
 | T0, T2, IE/EIE/EXIF | timers, IRQs | from the core, plus the switch and NIC interrupt sources |
 | 0x80, 0x9a-0x9e, 0xa9-0xaf, 0xb1/0xb2, 0xbc | flash controller | SPI-NOR model over a file (`src/sys/flash_dev.h`, MIT; written for RTLPlayground's host tests and kept here): erase granularity, page-program wrap, chip-size wrap, JEDEC ID from the board JSON |
 | 0xa0-0xa7 | switch register handshake | `EXEC_GO` 1/3 = reg read/write (16-bit addr, 32-bit data) → register file; `EXEC_STATUS` reads 0 at once |
-| 0x93/0x94 + EXEC 5/7 | SerDes | register store; link state from the PHY model |
+| 0x93/0x94 + EXEC 5/7 | SerDes | register store; an SFP cage's port has a link only while its mode in the switch register 0x7b20 isn't off, and with a module in the cage (`sys/system.cpp` `cage_off()`) |
 | 0xc2-0xc5 + EXEC 9/11 | SMI / MDIO | register store for each PHY; a copper port links at the best that its PHY and the cable's other end offer, not at all while the PHY is off, and the PHY's registers have the link's speed and duplex and the other end's offer (`sys/system.cpp` `negotiate()`) |
 | 0xb3-0xb7 | NIC ring | CPU-port frames in and out (see Layer 3) |
 | others | — | stored, and logged once as "unmodelled" |
@@ -118,7 +118,8 @@ traced. Registers that need behaviour get a handler:
 - **Indirect table access** (`TBL_CTRL` and its data registers): VLAN table,
   L2 table, and any others, kept as real tables. The execute bit clears itself,
   and read-back is filled from the table.
-- **Link and port status**: from the PHY model.
+- **Link and port status**: from the PHY model; an SFP cage's from its module
+  and its SerDes's mode.
 - **MIB counters** (`STAT_*`): a port's frames and bytes, from OVS's port
   stats, which rtlsim asks for four times a second, or from the wire with
   `--nic`. OVS doesn't say which frames were unicast, multicast or broadcast,
@@ -429,7 +430,7 @@ switches:
   a: { image: build/a.bin, board: boards/swgt024_v2_0_unmanaged.json }
   b: { image: build/b.bin, board: boards/poe-2g040210gsm.json }
 links:
-  - [a.SFP1, b.SFP1]
+  - [a.5, b.5]                                    # from SFP cage to SFP cage: each gets a module
   - [a.4, b.4]
 hosts:
   h1: { port: a.1, ip: 192.168.10.11/24 }       # netns + veth

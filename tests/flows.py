@@ -8,7 +8,7 @@ to every other and the CPU.
 """
 import ipaddress, os, re, subprocess
 
-BOARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../boards/swgt024_v2_0_unmanaged.json")
+BOARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../boards/hasivo_s600w_4gt_2xgt_se.json")		# all copper
 PORTS, CPU = range(3, 9), 9			# physical
 SWITCH = {**{0x50c0 + 4 * p: 0x3f8 for p in PORTS},		# isolation: who may send where
           **{0x4e1c + 4 * i: 0x001001 for i in range(5)},	# PVID 1

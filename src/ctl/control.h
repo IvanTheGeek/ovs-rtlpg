@@ -79,7 +79,9 @@
 //       what both ends offer (sys/system.h set_link()), so not at all if the
 //       firmware has switched it off, or set it to a speed the other end hasn't.
 //       The addresses learned on the port go when it loses its link or gets
-//       another speed
+//       another speed.
+//       An SFP cage's port links once a module is in it (sfp, below) and the
+//       firmware has switched its SerDes on
 //   checks                            ok <n>, then "<t> <kind> <text>": everything
 //       the model found since the start, t when it found it (kinds:
 //       unmodelled, bank-ret, uart-lost, bank, flash-busy, early-reset,

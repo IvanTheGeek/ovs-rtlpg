@@ -18,7 +18,7 @@ And a neighbour's loop probe is passed on by the chip itself, with the VLAN's
 tag to a port that has the VLAN tagged.
 """
 import sys
-from chip import check, results
+from chip import COPPER, check, results
 from test_tables import BY_MAC, WRITE, Tables, entry
 
 P, Q, R = 4, 5, 6			# physical ports, with a link
@@ -47,7 +47,7 @@ def cpu_tag(ports, flags=0):
 
 class Cpu(Tables):
     def __init__(self, rtlsim):
-        super().__init__(rtlsim)
+        super().__init__(rtlsim, board=COPPER)
         for vid, word in ((1, vlan((P, Q, R), (P, Q, R))), (7, vlan((P, Q), (P,)))):
             self.write(0x5cb8, word)
             self.write(0x5cac, vid << 16 | 3 << 8 | 3)

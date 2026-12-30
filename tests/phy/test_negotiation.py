@@ -23,7 +23,7 @@ duplex do, and reads the link and what the other end offers. Then:
   down on the switch, as if it was switched off, and up again after that.
 """
 import argparse, json, os, subprocess, sys, tempfile
-from test_port_off import BOARD, BROADCAST, CAGE, CHANGED, HERE, P, Q, SPEEDS, SWITCH, UP, code, port_mods, reg_write, write_image
+from test_port_off import BOARD, BROADCAST, CAGE, CAGES_ON, CHANGED, HERE, P, Q, SPEEDS, SWITCH, UP, code, port_mods, reg_write, write_image
 from rtlsim_ctl import Sim, SimError
 
 ABILITIES = ("10h", "10f", "100h", "100f", "1000f", "2500f", "5000f", "10000f")
@@ -184,8 +184,10 @@ def main():
                 steps.append((b.link(), b.told()))
             check(steps == [(None, True), (None, False), ("2500f", True)], f"a cable test: no link until it ends {steps}")
 
+            sim.sfp(1, bytes(256))
             sim.link(CAGE, speed="10g")
             c = Bench(sim, CAGE)
+            c.write(reg_write(*CAGES_ON))
             c.told()
             c.write(port_speed(CAGE, "100h") + phy(CAGE, CONTROL, 0x0940))
             got = c.reg(UP) >> 8 & 1, c.reg(0x63f4) & 15, c.told(), c.others()

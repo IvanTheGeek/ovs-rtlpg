@@ -9,7 +9,7 @@ The test reads the PHYs' status register as a firmware does:
 - the other ports' stay as they are, and a port of an SFP cage has none.
 """
 import argparse, os, sys, tempfile
-from test_port_off import BOARD, CAGE, HERE, OFF, ON, P, Q, power
+from test_port_off import BOARD, CAGE, CAGES_ON, HERE, OFF, ON, P, Q, power, reg_write
 from rtlsim_ctl import Sim
 
 DOWN = 0x0600			# RTLPlayground's "Down": not one of the speeds
@@ -47,6 +47,8 @@ def main():
             def expect(want, msg):
                 got = status()
                 check(got == [want, DOWN, 0], f"{msg} ({', '.join(f'{v:#06x}' for v in got)})")
+            write(reg_write(*CAGES_ON))
+            sim.sfp(1, bytes(256))
             sim.link(CAGE, speed="10g")
             expect(DOWN, "no cable: no link")
             for speed, want in UP.items():

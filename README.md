@@ -17,7 +17,9 @@ whole thing behaves as a real managed switch with an IP. See
 - The switch core: the register handshake, SerDes, SMI/PHY, and the VLAN / L2 /
   counter tables. The counters have each port's frames and bytes, but not which
   frames were multicast or how long they were (`src/sys/tables.h`). A port that
-  the firmware switches off has no link, and neither has what is on it.
+  the firmware switches off has no link, and neither has what is on it. The port
+  of an SFP cage has one only with a module in the cage that the firmware has set
+  the port up for.
 - The CPU-port NIC, the I2C master and SFP modules, and (on PoE boards) an
   RTL8238B PoE-controller stub.
 - The fabric: a compiler from the chip's register state to an OpenFlow flow
@@ -135,8 +137,12 @@ where the source omits it. The built-in default is the SWTG024AS
 `--sfp SLOT=EEPROM.bin` inserts a module in cage 1 or 2: its detect pin goes
 low and its EEPROM (SFF-8472 A0h, plus A2h diagnostics if the file is 512
 bytes) answers on the cage's I2C bus. `tools/mksfp.py` writes one
-(`--speed 10g|1g`, `--vendor`, `--model`); give the cage's port a link too
-(`--link 8=10g` for slot 1).
+(`--speed 10g|1g`, `--vendor`, `--model`); give the cage's port a cable too
+(`--link 8=10g` for slot 1). It has its link once the firmware has read the
+module and switched the chip's SerDes for that port on (register 0x7b20), some
+time after the prompt. With an empty cage it never has one, nor with a firmware
+that leaves the SerDes off, as both are out of reset; and then what is at the
+cable's other end has none either.
 
 ## Options
 
@@ -150,12 +156,12 @@ bytes) answers on the cage's I2C bus. `tools/mksfp.py` writes one
 | `--image FW` | initial flash contents (or the whole of it, in memory) |
 | `--cycles N` | run N machine cycles, or `0` for no limit |
 | `--realtime`, `--no-realtime` | hold the firmware's clock to the wall clock while a peer is connected, or don't (on with `--nic` and `--ofp`) |
-| `--link P=SPEED` | plug a cable into physical port P, whose other end does up to SPEED (`10m` `100m` `1g` `2g5` `5g` `10g`; `10m-half` `100m-half` only half duplex; `down`). A copper port links at the best that both ends offer, and the firmware sets what the port does |
+| `--link P=SPEED` | plug a cable into physical port P, whose other end does up to SPEED (`10m` `100m` `1g` `2g5` `5g` `10g`; `10m-half` `100m-half` only half duplex; `down`). A copper port links at the best that both ends offer, and the firmware sets what the port does; an SFP cage's links with a module in it (`--sfp`) that the firmware has set up |
 | `--nic PATH --nic-port N` | wire physical port N to the CPU over a socket |
 | `--nic-rx-ring BYTES` | how much the CPU port's receive ring holds (`--control`: 10240; else what the firmware programs) |
 | `--ofp PATH` | act as the OpenFlow controller of an OVS bridge on PATH |
 | `--ageing S` | how long a learned address stays, 0-65535 seconds (300) |
-| `--sfp SLOT=FILE` | a module in an SFP cage |
+| `--sfp SLOT=FILE` | a module in an SFP cage, whose port has no link without one |
 | `--rtl8238b-e8 N`, `--rtl8238b-alt-arm`, `--rtl8238b-dump FILE` | a PoE board's controller: the chip type it reports, arming only by the firmware's other sequence, and a file for each image it takes |
 | `--control SOCKET` | a test drives the clock over a socket (below) |
 | `--map FILE` / `--check-banks MAP` | symbols, for `--control`; report constants read through the wrong code bank |
@@ -247,7 +253,8 @@ A busy machine makes the tests here slower, but doesn't make them fail: they wai
 for what they need, not for a time that should be enough.
 
 - **`tests/topo`** has `rtlswitch.py` read a topology: a board's module, the
-  cables' names, and the switches' addresses.
+  cables' names, the switches' addresses, and the module that comes with what is
+  plugged into an SFP cage.
 - **`tests/isa`** builds each program with SDCC (small/medium/large/stack-auto)
   and compares rtlsim's output with the host build's.
 - **`tests/nic`** floods `--nic` with frames: the firmware's clock doesn't
@@ -278,8 +285,9 @@ for what they need, not for a time that should be enough.
 - **`tests/trunk`** does the same with a trunk group: a frame goes out of one of
   its ports, and never back into it.
 - **`tests/phy`** switches a port's PHY off and on: its link, its frames, and
-  the port on the OpenFlow switch; reads what the PHY says of the link; and
-  sets the speed and duplex that a port offers to the other end.
+  the port on the OpenFlow switch; reads what the PHY says of the link;
+  sets the speed and duplex that a port offers to the other end; and does the
+  same with an SFP cage's module and SerDes.
 - **`tests/chip`** asks the chip as a firmware would, without one: the VLAN and
   address tables, which addresses go with a port's link, the flash's commands,
   its random number, and where the CPU's frames go.

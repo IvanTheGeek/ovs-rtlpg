@@ -325,7 +325,7 @@ def main():
 
             sizes.clear()
             n = sw.compiles
-            sw.send(PORT_STATUS, struct.pack("!B7xI60x", 2, 9))
+            sw.send(PORT_STATUS, struct.pack("!B7xI60x", 2, 8))
             sw.sync()
             check(sw.compiles == n + 1 and not sizes, f"a link comes up on a port that no flow is for: the flows are compiled, and none changes {sw.compiles - n, sizes}")
 
