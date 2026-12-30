@@ -74,7 +74,9 @@
 //   link <port> up [<speed>] | down   ok (physical port 0-9; speed as --link, 1g):
 //       the cable, and the best that its other end can do. A copper port links at
 //       what both ends offer (sys/system.h set_link()), so not at all if the
-//       firmware has switched it off, or set it to a speed the other end hasn't
+//       firmware has switched it off, or set it to a speed the other end hasn't.
+//       An SFP cage's port links once a module is in it (sfp, below) and the
+//       firmware has switched its SerDes on
 //   checks                            ok <n>, then "<t> <kind> <text>": everything
 //       the model found since the start, t when it found it (kinds:
 //       unmodelled, bank-ret, uart-lost, bank, flash-busy, early-reset,

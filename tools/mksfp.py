@@ -15,6 +15,7 @@ SPEEDS = {  # transceiver code byte 3 / 6, encoding, rate in 100 Mb/s, wavelengt
     "10g": (0x10, 0x00, 0x06, 0x67, 850),   # 10GBASE-SR, 64B/66B, 10.3 Gb/s
     "1g": (0x00, 0x01, 0x01, 0x0d, 850),    # 1000BASE-SX, 8B/10B, 1.25 Gb/s
 }
+MODELS = {"10g": "SFP-10G-SR", "1g": "SFP-GE-SX"}
 
 
 def field(s, n):
@@ -52,19 +53,20 @@ def a2():
     return e
 
 
+def eeprom(speed, vendor="RTLSIM", model=None, serial="SIM0001", ddm=True):
+    return bytes(a0(speed, vendor, model or MODELS[speed], serial, ddm) + (a2() if ddm else b""))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("--speed", choices=SPEEDS, default="10g")
     ap.add_argument("--vendor", default="RTLSIM")
-    ap.add_argument("--model", default="SFP-10G-SR")
+    ap.add_argument("--model", help="SFP-10G-SR or SFP-GE-SX, by the speed")
     ap.add_argument("--serial", default="SIM0001")
     ap.add_argument("--no-ddm", action="store_true")
     a = ap.parse_args()
-    data = a0(a.speed, a.vendor, a.model, a.serial, not a.no_ddm)
-    if not a.no_ddm:
-        data += a2()
-    open(a.out, "wb").write(data)
+    open(a.out, "wb").write(eeprom(a.speed, a.vendor, a.model, a.serial, not a.no_ddm))
 
 
 if __name__ == "__main__":

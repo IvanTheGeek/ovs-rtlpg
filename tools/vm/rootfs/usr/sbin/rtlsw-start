@@ -12,7 +12,8 @@
 #     FIRMWARE=   the image (default: the one built in; or opt/rtlsw/firmware
 #                 by -fw_cfg, or firmware.bin on the data disk)
 #     BOARD=      a board file (default: the bench SWTG024AS)
-#     SFP1=, SFP2= 10g|1g: a module in that cage, with light
+#     SFP1=, SFP2= 10g|1g: a module in that cage, with light; else a cage
+#                 that a NIC is the port of has the board's, or a 1g one
 #     RTLSIM_ARGS= anything more for rtlsim
 # The flash is fresh each boot, unless the data disk is there: then it is
 # flash.bin on it, and the switch's saved config and updates persist.
@@ -54,21 +55,24 @@ running $RUN/vswitchd.pid || ovs-vswitchd unix:$RUN/db.sock --pidfile=$RUN/vswit
 	--log-file=$RUN/vswitchd.log
 $VSCTL --may-exist add-br sw0 -- set bridge sw0 datapath_type=system fail_mode=secure \
 	protocols=OpenFlow13 other-config:disable-in-band=true
-n=0
+n=0 cabled=
 for phys in $(jq -r '.ports | sort_by(.front | tonumber) | .[].phys' "$BOARD"); do
 	nic=eth$n
 	[ -e /sys/class/net/$nic ] || break
 	ip link set $nic up
 	$VSCTL --may-exist add-port sw0 $nic -- set interface $nic ofport_request=$((phys + 1))
-	n=$((n + 1))
+	n=$((n + 1)) cabled="$cabled $phys "
 done
 echo "rtlsw: $n front ports on NICs, board $(basename "$BOARD"), firmware $(basename "$FIRMWARE")" > /dev/kmsg
 
 args="--image $FIRMWARE --board $BOARD --flash $FLASH --ofp $RUN/ofp.sock --cycles 0 --quiet"
 for slot in 1 2; do
 	eval speed=\$SFP$slot
-	[ -n "$speed" ] || continue
 	phys=$(jq -r ".ports[] | select(.sfp.slot == $slot) | .phys" "$BOARD")
+	if [ -z "$speed" ]; then
+		[ "$(jq -r ".ports[] | select(.sfp.slot == $slot) | .sfp.module" "$BOARD")" = null ] || continue
+		case "$cabled" in *" $phys "*) speed=1g ;; *) continue ;; esac
+	fi
 	args="$args --sfp $slot=$SHARE/sfp-$speed.bin --link $phys=$speed"
 done
 $VSCTL set-controller sw0 unix:$RUN/ofp.sock -- set controller sw0 max_backoff=1000

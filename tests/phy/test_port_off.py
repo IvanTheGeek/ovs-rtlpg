@@ -30,6 +30,7 @@ UP, SPEEDS, CHANGED = 0x63e8, 0x63f0, 0x5f88
 SWITCH = {0x4e1c: 0x001001, 0x4e20: 0x001001, 0x4e24: 0x001001, 0x4e28: 0x001001, 0x4e2c: 0x001001,	# PVID 1
           0x5cb8: 1 << 25 | 0x1f8 << 10 | 0x3f8, 0x5cac: 1 << 16 | 3 << 8 | 3,			# VLAN 1 on every port
           0x7848: 0x4ff, 0x785c: 1, 0x7844: 0x7fd, 0x7860: 1}		# the CPU port's rings, receiving and sending on
+CAGES_ON = 0x7b20, 0x35a		# the cages' SerDes, set for 10G modules
 BROADCAST = b"\xff" * 6 + b"\x02\0\0\0\0\x01" + b"\x88\xb5" + bytes(46)
 HALT = b"\x80\xfe"			# sjmp to itself, which ends rtlsim
 PATIENCE = 60				# seconds, for what takes far less on any machine
@@ -90,11 +91,11 @@ class Ovs:
     """The switch's end of an OpenFlow 1.3 connection, as far as its ports go"""
     MAC = b"\x02\0\0\0\0"
 
-    def __init__(self, path, down=()):
+    def __init__(self, path, down=(), ports=(P, Q)):
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.settimeout(PATIENCE)
         self.sock.connect(path)
-        self.buf, self.down, self.asked = b"", {q: q in down for q in (P, Q)}, []
+        self.buf, self.down, self.asked = b"", {q: q in down for q in ports}, []
         self.send(0)
 
     def send(self, kind, body=b"", xid=1):
@@ -144,15 +145,34 @@ class Ovs:
         self.send(12, struct.pack("!B7x", 1 if gone else 2) + self.desc(p))	# PORT_STATUS, deleted or modified
 
 
-def port_mods(rtlsim, image, sock, *args, down=()):
+def port_mods(rtlsim, image, sock, *args, down=(), ports=(P, Q)):
     """What rtlsim does to the ports of a switch, of which some are down: when it connects, and at each of four steps of the image"""
     with firmware(rtlsim, image, "--ofp", sock, *args) as (_, step):
-        ovs = Ovs(sock, down)
+        ovs = Ovs(sock, down, ports)
         got = [ovs.sync()]
         for _ in range(4):
             step()
             got.append(ovs.sync())
     return got
+
+
+def wire(rtlsim, image, sock, port, *args):
+    """Six frames in on --nic, each a byte longer than the one before, and a step of the image between them. What rtlsim says, and which the CPU got"""
+    with firmware(rtlsim, image, "--trace-nic", "--nic", sock, "--nic-port", str(port), *args) as (p, step):
+        s = socket.socket(socket.AF_UNIX)
+        s.connect(sock)
+        for i in range(6):
+            if i:
+                step()
+            f = BROADCAST + bytes(i)
+            s.sendall(len(f).to_bytes(4, "big") + f)
+            end = time.monotonic() + PATIENCE
+            while fcntl.ioctl(s, termios.TIOCOUTQ, bytes(4)) != bytes(4) and time.monotonic() < end:		# rtlsim hasn't read it yet
+                time.sleep(0.001)
+        step()
+        p.kill()
+        said = p.stderr.read()
+    return said, [int(n) - 12 - len(BROADCAST) for n in re.findall(rb"NIC RX p%d (\d+)B" % port, said)]		# they get two tags of 12 bytes
 
 
 def main():
@@ -184,8 +204,9 @@ def main():
                 write(zip(range(0xb3, 0xb8), (0x00, 0x01, at & 0xff, at >> 8, 9)))
                 write(reg_write(0x7850, 1))
                 return sorted(p for _, p, _ in sim.nic_read())
-            for r in SWITCH.items():
+            for r in *SWITCH.items(), CAGES_ON:
                 write(reg_write(*r))
+            sim.sfp(1, bytes(256))
             sim.nic_capture()
             sim.link(P, speed="2g5")
             sim.link(Q)
@@ -216,20 +237,7 @@ def main():
             got = links()
             check(got == ([P, Q, CAGE], 2, [P]), f"and one when it is on {got}")
 
-        with firmware(a.rtlsim, image, "--trace-nic", "--nic", sock, "--nic-port", str(P)) as (p, step):
-            s = socket.socket(socket.AF_UNIX)
-            s.connect(sock)
-            for i in range(6):		# the port is on, off, on ..., and each frame a byte longer than the one before
-                if i:
-                    step()
-                f = BROADCAST + bytes(i)
-                s.sendall(len(f).to_bytes(4, "big") + f)
-                end = time.monotonic() + PATIENCE
-                while fcntl.ioctl(s, termios.TIOCOUTQ, bytes(4)) != bytes(4) and time.monotonic() < end:		# rtlsim hasn't read it yet
-                    time.sleep(0.001)
-            step()
-            p.kill()
-            heard = [int(n) - 12 - len(BROADCAST) for n in re.findall(rb"NIC RX p4 (\d+)B", p.stderr.read())]		# they get two tags of 12 bytes
+        _, heard = wire(a.rtlsim, image, sock, P)		# the port is on, off, on ...
         check(heard == [0, 2, 4], f"--nic, a frame while the port is on, one while it is off, and so on: of 0 to 5, the CPU gets {heard}")
 
         took = [[(P, True)], [(P, False)]]

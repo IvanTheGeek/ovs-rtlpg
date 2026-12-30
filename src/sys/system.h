@@ -55,13 +55,15 @@ public:
 	// ones as well, 10M and 100M at full and half duplex, or with HALF added
 	// only at half, as a hub does. A copper port links at the best that both
 	// ends offer, and what it offers is the firmware's setting (negotiate()).
+	// An SFP cage's needs a module in the cage and its SerDes on (cage_off()).
 	// phy_down(): the port itself keeps its link down, whatever the cable: its
-	// PHY is off, or it offers nothing that the other end has. phy_switched is
-	// told of a change.
+	// PHY is off, or it offers nothing that the other end has, or its cage is
+	// off. phy_switched is told of a change.
 	static constexpr int LINK_DOWN = -1, HALF = 8;
 	void set_link(unsigned phys_port, int speed);
 	int link(unsigned phys_port) const;
-	bool phy_down(unsigned phys_port) const { return (m_copper >> phys_port & 1) && !(m_offer[phys_port] & m_other[phys_port]); }
+	bool cable(unsigned phys_port) const { return m_link[phys_port] != LINK_DOWN; }		// is there one, link or not
+	bool phy_down(unsigned phys_port) const { return m_copper >> phys_port & 1 ? !(m_offer[phys_port] & m_other[phys_port]) : cage_off(phys_port); }
 	std::function<void(unsigned phys_port)> phy_switched;
 
 	// What drives a GPIO input pin (0-63) from outside; pins nobody drives
@@ -192,6 +194,9 @@ private:
 	void negotiate(u8 phy);
 	void phy_status(u8 phy);
 	void link_changed(unsigned phys_port);
+	void relink(unsigned phys_port, const std::function<void()> &change);
+	void model_cages();
+	bool cage_off(unsigned phys_port) const;
 	bool m_int0_pulse = false;
 	bool m_window_off = false;		// bank window unmapped: the flash is busy
 	u64 m_reported_op = ~0ull;		// the operation (its start) last reported

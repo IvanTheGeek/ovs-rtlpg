@@ -13,8 +13,10 @@ and stays down otherwise, so the firmware sees that port's link down. A
 --port puts a real interface there instead (say eth1, cabled to a LAN or
 another switch): it moves into the switch's namespace for as long as the
 switch runs, with no address and IPv6 off, and is back, down, afterwards.
-eth0 is refused. --flash keeps the switch's flash in a file, so its saved
-config (address, VLANs...) survives a restart. Then:
+eth0 is refused. A --host or a --port in an SFP cage comes with a module (1G,
+or 10G if RTLSIM-ARGS have --link P=10g), as the port has no link without one,
+unless the board file or an --sfp there names another. --flash keeps the switch's
+flash in a file, so its saved config (address, VLANs...) survives a restart. Then:
 
     sudo ip netns exec rtl-sw0-1 ping 192.168.10.247      # the firmware's default address
     sudo ip netns exec rtl-sw0-1 curl http://192.168.10.247/
@@ -44,7 +46,8 @@ Several switches, cabled to each other (DESIGN.md, "Topology file"):
       h2: { port: b.1, ip: 192.168.2.12/24, vlan: 20 }   # on eth0.20 instead
 
 A cable is a veth pair, one end a --port of each switch, so pulling it
-(`link a.4 down`) takes the carrier from both. Each switch gets its own
+(`link a.4 down`) takes the carrier from both; between two SFP cages it has a
+module at each end. Each switch gets its own
 namespace and OVS, as with one; switches on the same board file get
 distinct chip UUIDs (so distinct MACs). The switches run the firmware's
 own config: an address for each is the firmware's business, set on its
@@ -60,6 +63,7 @@ console says is the caller's to know (rtlpg-tests: lib/console.py).
 import argparse, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import mksfp
 from privovs import Ovs, sudo
 
 DEFAULT_BOARD = os.path.join(HERE, "../boards/swgt024_v2_0_unmanaged.json")
@@ -91,6 +95,18 @@ class Lab:
         for f in [*self.hosts, *self.ports]:
             if f not in fronts:
                 raise SystemExit(f"rtlswitch: the {self.board['name']} board has no front port {f!r} ({', '.join(fronts)})")
+        self.extra = self.modules() + self.extra	# rtlsim takes a cage's last --sfp
+
+    def modules(self):
+        """The --sfp options for the cages that have something plugged in and no module on the board, a file for each"""
+        args = []
+        for n, p in enumerate((p for p in self.board["ports"] if p.get("sfp")), 1):
+            if p["front"] in {**self.hosts, **self.ports} and not p["sfp"].get("module"):
+                slot, path = p["sfp"].get("slot", n), os.path.join(self.dir, f"module{n}.bin")
+                with open(path, "wb") as f:
+                    f.write(mksfp.eeprom("10g" if f"{p['phys']}=10g" in self.extra else "1g"))
+                args += ["--sfp", f"{slot}={path}"]
+        return args
 
     def host_ns(self, front):
         return ifname("rtl", self.name, front)

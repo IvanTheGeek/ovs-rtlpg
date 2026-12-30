@@ -17,12 +17,20 @@ static constexpr u8 SFR_MAP_FLASH = 0x97;	// MAP_FLASH_PAGE_TO_XDATA
 static constexpr u8 SFR_BANK_RET = 0xbb;
 static constexpr unsigned BANK_RET_DEPTH = 32;	// a guess; the managed image needs 6
 
+// SDS_MODES has a mode of 5 bits for each SerDes, by which the chip reaches what
+// has no PHY in it: 0 is port 3's, or an RTL8373's RTL8224's, and 1 is port 8's
+// (RTLPlayground's sds_pcs_config())
+static constexpr u16 SDS_MODES = 0x7b20;
+static constexpr u32 SDS_OFF = 0x1f;
+static constexpr unsigned sds_shift(unsigned phys_port) { return phys_port == 8 ? 5 : 0; }
+
 rtl837x_system::rtl837x_system(std::unique_ptr<flash_controller> flash, const board &b)
 	: m_cpu(125000000), m_flash(std::move(flash)), m_board(b),
 	  m_code_ram(0x4000, 0xff), m_xdata(0x10000, 0)
 {
 	seed_chip();
 	model_links();
+	model_cages();
 	model_gpio();
 	model_pse();
 	model_code_ram_load();
@@ -164,8 +172,15 @@ void rtl837x_system::negotiate(u8 p)
 	m_negotiating = (m_negotiating & ~(1u << p)) | u16(on) << p;
 	if (!off && !anew)
 		return;
+	relink(p, [&] { m_offer[p] = off ? 0 : offer(p); });
+}
+
+// Makes a change by which a port may lose its link or get one, and tells whom it
+// concerns. A link that is there before and after it was gone in between.
+void rtl837x_system::relink(unsigned p, const std::function<void()> &change)
+{
 	bool const was = link(p) != LINK_DOWN, was_down = phy_down(p);
-	m_offer[p] = off ? 0 : offer(p);
+	change();
 	if (was || link(p) != LINK_DOWN)
 		link_changed(p);
 	if (phy_switched && phy_down(p) != was_down)
@@ -318,6 +333,7 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 		return;
 	bool const was = link(phys_port) != LINK_DOWN;
 	m_link[phys_port] = speed;
+	model_los();
 	if (speed != LINK_DOWN)
 		m_other[phys_port] = UP_TO[speed & 7] & (speed & HALF ? HALVES : 0xff);
 	if (was || link(phys_port) != LINK_DOWN)
@@ -326,7 +342,7 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 
 int rtl837x_system::link(unsigned p) const
 {
-	if (p >= 10 || m_link[p] == LINK_DOWN)
+	if (p >= 10 || m_link[p] == LINK_DOWN || cage_off(p))
 		return LINK_DOWN;
 	if (!(m_copper >> p & 1))
 		return m_link[p] & 7;
@@ -339,9 +355,40 @@ void rtl837x_system::link_changed(unsigned phys_port)
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
 	if (m_copper >> phys_port & 1)
 		phy_status(u8(phys_port));
-	model_los();
 	m_cpu.set_int0(true);		// the falling edge IT0 waits for; released after a slice
 	m_int0_pulse = true;
+}
+
+// An SFP cage's port has no link without a module in the cage, nor while its SerDes
+// is off. The firmware switches that on once it has read the module, and off when
+// the module goes. On an RTL8372 with a DAC between two cages, SDS_OFF for one took
+// the link from both at once, every time, and another mode brought it back. (With an
+// SFP module for copper it was the switch's side only: such a module has a PHY of
+// its own, by which the cable's other end keeps its link. Here it loses it.)
+bool rtl837x_system::cage_off(unsigned p) const
+{
+	for (size_t i = 0; i < m_board.sfp.size(); i++)
+		if (m_board.sfp[i].phys == p)
+			return !(i < m_sfp_in.size() && m_sfp_in[i]) || (m_core.reg(SDS_MODES) >> sds_shift(p) & SDS_OFF) == SDS_OFF;
+	return false;
+}
+
+// A cage's link goes with any change of its SerDes's mode, and is back at once
+// if the new one isn't off: the second or two that it takes on a real switch
+// isn't modelled, nor whether the mode is one that the other end has. Out of
+// reset both are off: 0xbff is what an RTL8372's register had (RTLPlayground's
+// commit 51ed063, and the vendor firmware's first read in its howto_leds.md).
+void rtl837x_system::model_cages()
+{
+	m_core.set_reg(SDS_MODES, 0x00000bff);
+	m_core.on_write(SDS_MODES, [this](u32 v) {
+		for (auto &c : m_board.sfp) {
+			u32 const mode = SDS_OFF << sds_shift(c.phys), old = m_core.reg(SDS_MODES);
+			if ((old ^ v) & mode)
+				relink(c.phys, [&] { m_core.set_reg(SDS_MODES, (old & ~mode) | (v & mode)); });
+		}
+		return v;
+	});
 }
 
 bool rtl837x_system::set_sfp(unsigned slot, const std::vector<u8> &eeprom)
@@ -362,18 +409,21 @@ bool rtl837x_system::set_sfp(unsigned slot, const std::vector<u8> &eeprom)
 	m_i2c.attach(c.i2c_bus, 0x51, a2);
 	set_gpio(c.detect_gpio, !in);
 	m_sfp_in.resize(m_board.sfp.size());
-	m_sfp_in[cp - m_board.sfp.data()] = in;
+	size_t const i = cp - m_board.sfp.data();
+	if (m_sfp_in[i] != in)
+		relink(c.phys, [&] { m_sfp_in[i] = in; });
 	model_los();
 	return true;
 }
 
-// LOS is high without light: no module, or no link on its port.
+// LOS is high without light from the other end: no module, or no cable. It
+// stayed low on an RTL8372 while the port's own SerDes was off.
 void rtl837x_system::model_los()
 {
 	for (size_t i = 0; i < m_board.sfp.size(); i++) {
 		board_sfp const &c = m_board.sfp[i];
 		if (c.los_gpio != board::NO_GPIO)
-			set_gpio(c.los_gpio, !(i < m_sfp_in.size() && m_sfp_in[i]) || link(c.phys) == LINK_DOWN);
+			set_gpio(c.los_gpio, !(i < m_sfp_in.size() && m_sfp_in[i]) || !cable(c.phys));
 	}
 }
 

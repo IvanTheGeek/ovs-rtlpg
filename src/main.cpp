@@ -49,7 +49,8 @@
 //
 // --sfp SLOT=FILE puts a module in SFP cage SLOT (1, 2): FILE is its EEPROM,
 // 256 bytes (SFF-8472 A0h) or 512 (A0h, then the A2h diagnostics); see
-// tools/mksfp.py. --trace-i2c logs every I2C transfer.
+// tools/mksfp.py. Without one the cage's port has no link, whatever --link
+// says. --trace-i2c logs every I2C transfer.
 //
 // --ageing S sets the L2 ageing time (300 s), for tests that watch it.
 //
@@ -472,10 +473,17 @@ int main(int argc, char **argv)
 			sys.nic().peers |= u16((there >> p & 1) && sys.link(p) != rtl837x_system::LINK_DOWN) << p;
 	};
 	if (wire) {
-		if (sys.link(nic_port) == rtl837x_system::LINK_DOWN)
+		if (!sys.cable(nic_port))
 			sys.set_link(nic_port, 2);
 		there = 1u << nic_port;
 		peers();
+	}
+	for (auto &c : brd.sfp) {
+		bool empty = true;
+		for (auto &[slot, path] : sfps)
+			empty &= slot != c.slot;
+		if (empty && sys.cable(c.phys))
+			fprintf(stderr, "rtlsim: port %u is SFP cage %u's, which is empty: no link without a module (--sfp %u=EEPROM.bin)\n", c.phys, c.slot, c.slot);
 	}
 	// A port that the firmware switches off is down for its peer, too, and so is
 	// one that it sets to a speed that the peer doesn't have.
@@ -486,6 +494,8 @@ int main(int argc, char **argv)
 	};
 	if (ofp) {
 		ofp->trace = trace_of;
+		for (unsigned p = 0; p < 10; p++)	// an SFP cage's is off until the firmware has set it up
+			sys.phy_switched(p);
 		ofp->port_status = [&](unsigned p, bool exists, bool up) {
 			if (int(p) == nic_port)
 				return;
