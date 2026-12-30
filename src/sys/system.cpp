@@ -21,6 +21,7 @@ static constexpr unsigned BANK_RET_DEPTH = 32;	// a guess; the managed image nee
 // has no PHY in it: 0 is port 3's, or an RTL8373's RTL8224's, and 1 is port 8's
 // (RTLPlayground's sds_pcs_config())
 static constexpr u16 SDS_MODES = 0x7b20;
+static constexpr u32 SDS_START = 0x00000bff;	// out of reset: both are off
 static constexpr u32 SDS_OFF = 0x1f;
 static constexpr unsigned sds_shift(unsigned phys_port) { return phys_port == 8 ? 5 : 0; }
 
@@ -380,15 +381,19 @@ bool rtl837x_system::cage_off(unsigned p) const
 // commit 51ed063, and the vendor firmware's first read in its howto_leds.md).
 void rtl837x_system::model_cages()
 {
-	m_core.set_reg(SDS_MODES, 0x00000bff);
-	m_core.on_write(SDS_MODES, [this](u32 v) {
-		for (auto &c : m_board.sfp) {
-			u32 const mode = SDS_OFF << sds_shift(c.phys), old = m_core.reg(SDS_MODES);
-			if ((old ^ v) & mode)
-				relink(c.phys, [&] { m_core.set_reg(SDS_MODES, (old & ~mode) | (v & mode)); });
-		}
-		return v;
-	});
+	m_core.set_reg(SDS_MODES, SDS_START);
+	m_core.on_write(SDS_MODES, [this](u32 v) { return cage_modes(v); });
+}
+
+// The link of a cage goes, or comes, with its own SerDes's mode
+u32 rtl837x_system::cage_modes(u32 v)
+{
+	for (auto &c : m_board.sfp) {
+		u32 const mode = SDS_OFF << sds_shift(c.phys), old = m_core.reg(SDS_MODES);
+		if ((old ^ v) & mode)
+			relink(c.phys, [&] { m_core.set_reg(SDS_MODES, (old & ~mode) | (v & mode)); });
+	}
+	return v;
 }
 
 bool rtl837x_system::set_sfp(unsigned slot, const std::vector<u8> &eeprom)
@@ -617,13 +622,14 @@ bool rtl837x_system::at_halt()
 // again. Its VLAN and L2 tables were not read after one: assumed empty. What
 // stays is the flash and its controller, xdata, and the PHYs: a copper port of
 // that switch still had its link 0.8 s after a reset, and lost it as the
-// firmware switched the PHY off for a moment.
+// firmware switched the PHY off for a moment. An SFP cage's loses it at once.
 void rtl837x_system::chip_reset()
 {
 	u16 const pc = m_cpu.pc();
 	u8 const bank = m_cpu.psbank();
 	bool const app = m_cpu.code_loaded;	// software loaded the code running: the application
 	resets++;
+	cage_modes(SDS_START);
 	m_core.restart();
 	m_tables.restart();
 	if (m_pse)

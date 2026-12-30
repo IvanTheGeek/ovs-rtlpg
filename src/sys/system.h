@@ -196,6 +196,7 @@ private:
 	void link_changed(unsigned phys_port);
 	void relink(unsigned phys_port, const std::function<void()> &change);
 	void model_cages();
+	u32 cage_modes(u32 v);
 	bool cage_off(unsigned phys_port) const;
 	bool m_int0_pulse = false;
 	bool m_window_off = false;		// bank window unmapped: the flash is busy
