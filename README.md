@@ -23,8 +23,9 @@ whole thing behaves as a real managed switch with an IP. See
   ageing.
 
 Not modelled: analog PHY/SerDes behaviour, line-rate throughput or latency,
-the exact L2 hash/capacity, and the boot ROM. A chip reset reloads the code
-and restarts the CPU. Why some resets hang real hardware is not known; under
+the exact L2 hash/capacity, and the boot ROM. A chip reset reloads the code,
+restarts the CPU and puts the switch back to its start: a setting that wasn't
+saved is gone. Why some resets hang real hardware is not known; under
 `--control` (or with `--early-reset-hang`) a reset made by the application
 before its switch init hangs the chip until a power cut, as the 8x's did on
 the bench, with the end of RTLPlayground's switch init as a proxy trigger
@@ -210,7 +211,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, what a chip reset leaves behind, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,

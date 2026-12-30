@@ -79,8 +79,8 @@ public:
 	// command written while one is busy is dropped (reported, table-busy).
 	// 0: done at once, as it was.
 	unsigned busy_reads = 0;
-	// A busy command done now (a chip reset lasts longer than any command).
-	void settle() { if (m_busy.on) table_done(); }
+	// A chip reset: no VLAN, address or group is left, nor a command under way.
+	void restart();
 	void set_counter(u8 port, u8 counter, u64 v) { m_counters[port & 15][counter & 63] = v; }
 
 private:

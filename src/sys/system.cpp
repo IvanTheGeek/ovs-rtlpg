@@ -71,11 +71,11 @@ rtl837x_system::rtl837x_system(std::unique_ptr<flash_controller> flash, const bo
 		m_len[op] = m_dasm->disassemble(o, 0, b, b) & util::disasm_interface::LENGTHMASK;
 	}
 	reset();
+	m_core.keep_start();
 }
 
-// A chip reset (chip_reset) reloads the common code and restarts the CPU;
-// flash and PHY state persist. Every reset boots, unless early_reset_hang
-// holds the CPU after it (chip_reset()).
+// A chip reset (chip_reset) reloads the common code and restarts the CPU. Every
+// reset boots, unless early_reset_hang holds the CPU after it.
 void rtl837x_system::reset(bool chip_reset)
 {
 	m_clock_set = false;
@@ -609,13 +609,25 @@ bool rtl837x_system::at_halt()
 	return code_read(pc) == 0x80 && code_read(pc + 1) == 0xfe;
 }
 
+// It also puts the switch back to its start, so that nothing is left of the
+// settings but what the firmware makes anew. Seen on an RTL8372, by four
+// registers that its firmware writes on a command only: a port's longest frame
+// (0x1250), the ports that a mirror copies (0x604c), a storm limit's rate
+// (0x5cf0) and a trunk group's hash setting (0x4f48) all had their first values
+// again. Its VLAN and L2 tables were not read after one: assumed empty. What
+// stays is the flash and its controller, xdata, and the PHYs: a copper port of
+// that switch still had its link 0.8 s after a reset, and lost it as the
+// firmware switched the PHY off for a moment.
 void rtl837x_system::chip_reset()
 {
 	u16 const pc = m_cpu.pc();
 	u8 const bank = m_cpu.psbank();
 	bool const app = m_cpu.code_loaded;	// software loaded the code running: the application
 	resets++;
-	m_tables.settle();
+	m_core.restart();
+	m_tables.restart();
+	if (m_pse)
+		m_pse->lines(true, true);	// the pins to it are inputs again, and both lines up
 	reset(true);
 	if (!early_reset_hang || !switch_init_mask || !app || m_switch_init || m_held)
 		return;
