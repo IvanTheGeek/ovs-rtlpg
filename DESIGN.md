@@ -360,7 +360,9 @@ ip, extra args), links and hosts (ip, vlan); not yet the VM peer. Each
 switch keeps its own namespace and OVS, so a cable is a veth pair rather
 than a patch port: one end is a port of each bridge, and pulling it (`ip
 link set END down`) takes the carrier from both sides, as a real cable
-does. With no STP in the fabric yet (phase 5), a loop in the topology
+does. On a busy machine OVS 3.5.0 can miss that for good, but not if its
+namespace has an address, so `lo` is up there.
+With no STP in the fabric yet (phase 5), a loop in the topology
 floods forever.
 
 ## Testing
