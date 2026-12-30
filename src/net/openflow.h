@@ -10,12 +10,15 @@
 // then one table-miss flow to the controller, so every frame on a front port
 // is a packet-in for the CPU port. set_flows() sends only the difference to
 // what is installed (adds, and strict deletes), and a reconnect installs the
-// whole set again. The meters that the flows name are kept up with them. The
-// CPU's frames are packet-outs.
+// whole set again. Either is one bundle, so the switch goes from the old flows
+// to the new ones in one step, and no frame meets a part of them. The meters that
+// the flows name are kept up with them, outside of it. The CPU's frames are
+// packet-outs.
 //
 // Messages: HELLO, ECHO, FEATURES, SET_CONFIG, FLOW_MOD, METER_MOD, PORT_DESC,
 // PORT_STATS, PORT_MOD, PORT_STATUS, PACKET_IN, PACKET_OUT, FLOW_REMOVED,
-// BARRIER, ERROR (logged).
+// BARRIER, bundles (an extension of 1.3), ERROR (logged; one about a bundle has
+// all flows sent anew).
 #ifndef RTLSIM_OPENFLOW_H
 #define RTLSIM_OPENFLOW_H
 
@@ -67,8 +70,10 @@ private:
 	void port(const u8 *p, bool deleted);
 	void port_mod(unsigned phys_port);
 	void start();
+	void replace();
 	void sync();
 	void ask_counts();
+	void bundle(u16 type);
 	void flow_mod(u8 command, const flow &f);
 	void meter_mod(u16 command, const of_meter &m);
 	void drop();
@@ -84,6 +89,7 @@ private:
 	} m_ports[10];
 	bool m_counts_asked = false;
 	std::chrono::steady_clock::time_point m_counts_next;
+	bool m_bundles = true, m_open = false;			// flow_mod() goes into one; there is one
 	std::vector<flow> m_flows;				// what should be installed
 	std::map<std::string, flow> m_installed;		// by match text
 	std::map<u32, of_meter> m_meters;			// installed, by ID

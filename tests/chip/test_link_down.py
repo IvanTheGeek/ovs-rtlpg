@@ -115,6 +115,8 @@ class Ovs:
             if kind == 3:
                 return not n
             n += 1
+            if kind == 4 and body[4:8] == b"\0\0\x08\xfd":		# a message in a bundle: a whole FLOW_MOD
+                kind, body = body[17], body[24:]
             if kind == 18 and body[:2] == b"\0\x0d":		# MULTIPART_REQUEST, PORT_DESC
                 self.sock.sendall(self.message(19, struct.pack("!HH4x", 13, 0) + self.port(P, 0) + self.port(Q, 0), xid))
             elif kind == 14 and body[17] != 3:		# FLOW_MOD: table, priority and match name a flow

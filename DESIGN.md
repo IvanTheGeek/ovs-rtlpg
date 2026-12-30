@@ -148,14 +148,15 @@ A pure function of the register file, the tables and the board
 (`src/fabric/compiler.h`). It produces a complete, readable flow set
 (ovs-ofctl-like text, `rtlsim --print-flows`); golden tests check the text
 for firmware configurations without OVS (rtlpg-tests's `fabric/`). The controller
-installs only the difference to what is installed (adds, strict deletes);
-the plan was an OpenFlow bundle with replace-flows semantics, and that should
-come back: a half-applied update does show. The flood rules match on the
-isolation mask, which leaves out the ports that aren't forwarding. So when one
-port's state changes, the old rule goes before the new one comes, and what is
-flooded in between is lost on all ports: 260 of 164,000 frames in 640 such
-changes, with eight switches running at once. What a copied port sends gets
-lost in the same way while a mirror is switched on or off, more rarely.
+installs only the difference to what is installed (adds, strict deletes), as one
+OpenFlow bundle: OVS takes all of it at once, so no frame meets a part of an
+update. Before, a change of one port lost other ports' frames: the flood rules
+match on the isolation mask, which leaves out the ports that aren't forwarding,
+so the old rule went before the new one came. What a copied port sends got lost
+in the same way while a mirror was switched on or off. If OVS refuses a bundle,
+it gets all flows anew, one by one. A bundle can't have meters: a new one comes
+before it, and one that no flow names anymore goes after it. With a new
+connection the old ones go first, so nothing is limited for that moment.
 
 It reads while it waits for room to send. OVS reads nothing while 100 of its own
 answers and notices wait for room, so each could wait for the other once some

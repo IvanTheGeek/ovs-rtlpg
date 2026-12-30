@@ -87,6 +87,8 @@ def on_the_wire(rtlsim, image, regs, path, priority):
                 if kind == 3:		# an ECHO_REPLY
                     replies += 1
                     s.sendall(ECHO_REQUEST)
+                if kind == 4 and b[4:8] == b"\0\0\x08\xfd":		# a message in a bundle: a whole FLOW_MOD
+                    kind, b = b[17], b[24:]
                 at = 40 + (int.from_bytes(b[42:44], "big") + 7) // 8 * 8		# behind the match
                 if kind == 14 and b[16:18] == b"\0\0" and int.from_bytes(b[22:24], "big") == priority:		# FLOW_MOD: table 0, an add
                     got[b[b.index(b"\x01\x80\xc2") + 5]] = b[at + 8:].hex()		# one instruction, apply-actions

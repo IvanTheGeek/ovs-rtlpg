@@ -43,7 +43,7 @@ logged ("unmodelled").
 | Loop detection | the probe and the registers measured, RTL8373 (`src/sys/rldp.h`) | |
 | A port's counters: its frames and bytes, with `--ofp` and `--nic`, from 0 after a chip reset | measured, RTL8372 (`src/sys/tables.h`) | Which frames were unicast, multicast or broadcast, how long they were, errors and drops: all of these read 0 |
 | The CPU's port: ring, CPU tag, DMA, interrupt | from the firmware's driver (`src/sys/nic.h`) | How much the ring holds, the reason in the CPU tag (0 here), whether the chip fills in UDP checksums |
-| A change of any of these while frames pass | from the firmware: it writes a register or an entry at a time | With `--ofp`, Open vSwitch gets the new rules one after the other, and a frame that passes just then can get lost: when one port's state changes, a broadcast between two others too |
+| A change of any of these while frames pass | from the firmware: it writes a register or an entry at a time | With `--ofp`, all that has changed reaches Open vSwitch in one step, a moment after the firmware wrote it. If Open vSwitch connects anew, nothing is limited until it has the rules again |
 
 ## Around the chip
 

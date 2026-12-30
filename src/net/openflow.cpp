@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 enum : u8 {
-	OFPT_HELLO = 0, OFPT_ERROR = 1, OFPT_ECHO_REQUEST = 2, OFPT_ECHO_REPLY = 3,
+	OFPT_HELLO = 0, OFPT_ERROR = 1, OFPT_ECHO_REQUEST = 2, OFPT_ECHO_REPLY = 3, OFPT_EXPERIMENTER = 4,
 	OFPT_FEATURES_REQUEST = 5, OFPT_FEATURES_REPLY = 6, OFPT_SET_CONFIG = 9,
 	OFPT_PACKET_IN = 10, OFPT_FLOW_REMOVED = 11, OFPT_PORT_STATUS = 12, OFPT_PACKET_OUT = 13, OFPT_FLOW_MOD = 14,
 	OFPT_PORT_MOD = 16,
@@ -45,6 +45,30 @@ enum : u32 {
 enum : u8 { OFPFC_ADD = 0, OFPFC_DELETE = 3, OFPFC_DELETE_STRICT = 4 };
 enum : u16 { OFPMC_ADD = 0, OFPMC_MODIFY = 1, OFPMC_DELETE = 2 };
 enum : u32 { OFPM_ALL = 0xffffffff };
+
+// A bundle of messages, which the switch takes all at once or not at all. OpenFlow
+// has it from 1.4 on; for 1.3 it is an extension of the ONF's, which OVS knows.
+enum : u32 { ONF_ID = 0x4f4e4600, ONFT_BUNDLE_CONTROL = 2300, ONFT_BUNDLE_ADD_MESSAGE = 2301 };
+enum : u16 { OFPBCT_OPEN_REQUEST = 0, OFPBCT_COMMIT_REQUEST = 4 };
+enum : u16 { OFPBF_ATOMIC = 1, OFPBF_ORDERED = 2 };
+static constexpr u32 BUNDLE_XID = 0xffffffff;	// what opens and commits one has this, and so an error about it
+
+static void put_bundle(std::vector<u8> &m, u32 kind, u16 type)
+{
+	put32(m, ONF_ID);
+	put32(m, kind);
+	put32(m, 0);			// the bundle's ID: there is one at a time
+	put16(m, type);
+	put16(m, OFPBF_ATOMIC | OFPBF_ORDERED);
+}
+
+static void put_header(std::vector<u8> &m, u8 type, size_t body, u32 xid)
+{
+	put8(m, OFP_VERSION);
+	put8(m, type);
+	put16(m, 8 + body);
+	put32(m, xid);
+}
 
 // A flow's match, padded to 8 bytes.
 static void put_match(std::vector<u8> &m, const flow &f)
@@ -250,10 +274,7 @@ void of_controller::send(u8 type, const std::vector<u8> &body, u32 xid)
 	if (m_conn < 0)
 		return;
 	std::vector<u8> m;
-	put8(m, OFP_VERSION);
-	put8(m, type);
-	put16(m, 8 + body.size());
-	put32(m, xid ? xid : m_xid++);
+	put_header(m, type, body.size(), xid ? xid : m_xid++);
 	m.insert(m.end(), body.begin(), body.end());
 	size_t done = 0;
 	while (m_conn >= 0 && done < m.size()) {
@@ -303,13 +324,9 @@ void of_controller::start()
 	send(OFPT_SET_CONFIG, cfg);
 	ask_counts();				// before any flow of ours lets a frame through
 
-	flow all;
-	all.table = 0xff;			// delete everything, in every table
-	flow_mod(OFPFC_DELETE, all);
-	meter_mod(OFPMC_DELETE, {OFPM_ALL});
-	m_installed.clear();
-	m_meters.clear();
-	sync();
+	m_bundles = true;
+	m_open = false;
+	replace();
 
 	std::vector<u8> mp;
 	put16(mp, OFPMP_PORT_DESC);
@@ -329,6 +346,27 @@ void of_controller::ask_counts()
 	pad(m, 4);
 	send(OFPT_MULTIPART_REQUEST, m);
 	m_counts_asked = true;
+}
+
+// Whatever flows and meters the switch has, they go, and all that it should have come.
+void of_controller::replace()
+{
+	flow all;
+	all.table = 0xff;			// delete everything, in every table
+	flow_mod(OFPFC_DELETE, all);
+	meter_mod(OFPMC_DELETE, {OFPM_ALL});
+	m_installed.clear();
+	m_meters.clear();
+	sync();
+}
+
+// The start or the end of a bundle, which flow_mod() fills in between.
+void of_controller::bundle(u16 type)
+{
+	std::vector<u8> m;
+	put_bundle(m, ONFT_BUNDLE_CONTROL, type);
+	m_open = type == OFPBCT_OPEN_REQUEST;
+	send(OFPT_EXPERIMENTER, m, BUNDLE_XID);
 }
 
 void of_controller::flow_mod(u8 command, const flow &f)
@@ -375,7 +413,18 @@ void of_controller::flow_mod(u8 command, const flow &f)
 			pad(m, 3);
 		}
 	}
-	send(OFPT_FLOW_MOD, m);
+	if (!m_bundles) {
+		send(OFPT_FLOW_MOD, m);
+		return;
+	}
+	if (!m_open)
+		bundle(OFPBCT_OPEN_REQUEST);
+	u32 const xid = m_xid++;
+	std::vector<u8> b;
+	put_bundle(b, ONFT_BUNDLE_ADD_MESSAGE, 0);
+	put_header(b, OFPT_FLOW_MOD, m.size(), xid);	// a whole message, with the xid of the one it is in
+	b.insert(b.end(), m.begin(), m.end());
+	send(OFPT_EXPERIMENTER, b, xid);
 }
 
 void of_controller::meter_mod(u16 command, const of_meter &mt)
@@ -400,9 +449,11 @@ void of_controller::set_flows(const std::vector<flow> &flows)
 	sync();
 }
 
-// Install what differs: deletes first, so a changed match can't linger. The
-// meters before the flows that name them, and one that no flow names anymore
-// goes last, as the switch deletes the flows that name it.
+// Install what differs: deletes first, so a changed match can't linger. It is one
+// bundle: a flow that is gone before the new one is there loses frames, and the
+// one that floods is for all ports, so a change of one port would lose others'.
+// The meters come before the flows that name them, and one that no flow names
+// anymore goes last, as the switch deletes the flows that name it.
 void of_controller::sync()
 {
 	if (m_conn < 0)
@@ -441,6 +492,8 @@ void of_controller::sync()
 		g.cookie = ++m_cookie;
 		flow_mod(OFPFC_ADD, g);
 	}
+	if (m_open)
+		bundle(OFPBCT_COMMIT_REQUEST);
 	for (auto &[id, m] : m_meters)
 		if (!meters.count(id))
 			meter_mod(OFPMC_DELETE, m);
@@ -536,6 +589,7 @@ void of_controller::handle(u8 type, u32 xid, const u8 *b, size_t len)
 	switch (type) {
 	case OFPT_HELLO:
 	case OFPT_ECHO_REPLY:
+	case OFPT_EXPERIMENTER:			// that a bundle is open, or has been taken
 	case OFPT_BARRIER_REPLY:
 		break;
 	case OFPT_ECHO_REQUEST:
@@ -547,6 +601,14 @@ void of_controller::handle(u8 type, u32 xid, const u8 *b, size_t len)
 		break;
 	case OFPT_ERROR:
 		fprintf(stderr, "rtlsim: OpenFlow error type %u code %u\n", len >= 4 ? get16(b) : 0, len >= 4 ? get16(b + 2) : 0);
+		if (xid == BUNDLE_XID && m_bundles) {
+			// The switch took nothing of a bundle, because of one flow in it, or only its end, as the rest
+			// was more than 10 s late. So all flows anew, each by itself: one that it refuses has no other
+			// go with it then.
+			fprintf(stderr, "rtlsim: the switch refused a change of its flows, so it gets them one by one now\n");
+			m_bundles = false;
+			replace();
+		}
 		break;
 	case OFPT_MULTIPART_REPLY:
 		if (len >= 8 && get16(b) == OFPMP_PORT_DESC)
