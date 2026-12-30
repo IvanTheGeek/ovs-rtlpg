@@ -12,7 +12,8 @@ does the same:
 - what comes in on the port goes on only if it is forwarding: a broadcast, a
   multicast, a frame to the CPU or to an address that is known elsewhere or
   nowhere. Of the other three states, a BPDU reaches the CPU in each
-  (tests/rma/test_rma.py has more about those);
+  (tests/rma/test_rma.py has more about those), and so does an IGMP report
+  while IGMP is trapped, if the port would take it in when it is forwarding;
 - nothing leaves by the port in those three: a broadcast goes to the other
   ports, and a frame to an address that is known at this one goes nowhere;
 - the switch learns who sent what came in, in the frame's VLAN, if the port is
@@ -34,10 +35,12 @@ from rtlsim_ctl import Sim
 
 P, Q = 4, 5			# physical: the port whose state changes, and another
 STATES, INGRESS, VLAN_CTRL, VLAN_FILTER = 0x5310, 0x4e10, 0x4e14, 0x4e18
-TRUNK, LIMIT_IN, MIRROR, COPIED, LOOKUP, IGMP = 0x4f38, 0x4c18, 0x6048, 0x604c, 0x5350, 0x52a0
+TRUNK, LIMIT_IN, MIRROR, COPIED, LOOKUP = 0x4f38, 0x4c18, 0x6048, 0x604c, 0x5350
+SNOOP = {0x52a0 + 4 * p: 0x2a for p in PORTS}	# IGMP is trapped, as the firmware has it
 NAMES = "disabled", "blocking", "learning", "forwarding"
 STRANGER, AT_P, AT_Q, SWITCHS = "02:00:00:00:00:01", "02:00:00:00:0a:04", "02:00:00:00:0b:05", "02:00:00:00:0c:09"
-ALL, BPDU = "ff:ff:ff:ff:ff:ff", "01:80:c2:00:00:00"
+ALL, BPDU, REPORT = "ff:ff:ff:ff:ff:ff", "01:80:c2:00:00:00", "01:00:5e:00:00:16"
+IS_IGMP = {"dl_type": "0x0800", "nw_proto": "2"}
 failures = 0
 
 
@@ -93,6 +96,15 @@ def main():
             check(not wrong, f"{name}: what comes in on the port goes {'where it should' if opens else 'nowhere'}: {', '.join(want)} {wrong or ''}")
             got = way(P, BPDU)[0]
             check(got == (everybody([P]) if opens else {("cpu", None)}), f"{name}: a BPDU from there goes to {'all' if opens else 'the CPU alone'} {sorted(got, key=str)}")
+            got = [way(P, REPORT, **IS_IGMP) for way in (switch({P: s}, SNOOP), way)]
+            sender = [1] if learns else []
+            check(got == [({("cpu", None)}, sender), (everybody([P]) if opens else set(), sender)],
+                  f"{name}: an IGMP report from there goes to the CPU alone, as it came in, while IGMP is trapped, and else {'to all' if opens else 'nowhere'} {got}")
+            got = [[switch({P: s}, {**SNOOP, **regs})(P, REPORT, vid, **IS_IGMP) for vid in vids] for regs, vids in
+                   (({}, (0, 1, 2)), ({INGRESS: 1 << 2 * P}, (None, 1)), ({INGRESS: 2 << 2 * P}, (None, 1)), ({VLAN_CTRL: 4, VLAN_FILTER: 0x1f8}, (None, 1, 2)))]
+            bare, one, no = ({("cpu", None)}, sender), ({("cpu", 1)}, sender), (set(), [])
+            check(got == [[one, one, ({("cpu", 2)}, [2] if learns else [])], [no, one], [bare, no], [bare, one, no]],
+                  f"{name}: with a tag it goes there, too, in the tag's VLAN; but not if the port takes no frame with such a tag, or none without, or isn't in the VLAN {got}")
             got = way(Q, ALL)[0], way(Q, AT_P)[0]
             check(got == ((everybody([Q]), {(P, None)}) if opens else (everybody([P, Q]), set())),
                   f"{name}: a broadcast from another port {'leaves by this one too' if opens else 'goes to the others'}, "
@@ -105,6 +117,9 @@ def main():
             check(got == ([], [1] if learns else []),
                   f"{name}: not once more if it is known here{', but if it was known at another port' if learns else ', nor if it is known at another port'} {got}")
 
+        way = switch({P: 0}, SNOOP)
+        got = way(P, ALL)[0], way(P, REPORT)[0], way(P, REPORT, dl_type="0x0800", nw_proto="17")[0], way(P, BPDU)[0], way(Q, REPORT, **IS_IGMP)[0]
+        check(got == (set(), set(), set(), {("cpu", None)}, {("cpu", None)}), f"IGMP trapped and the port closed: nothing else reaches the CPU from there than IGMP and BPDUs, and from another port IGMP does {got}")
         got = [switch({P: 2}, {INGRESS: 1 << 2 * P})(P, ALL, vid)[1] for vid in (None, 1)] + [switch({P: 2}, {VLAN_CTRL: 4, VLAN_FILTER: 0x1f8})(P, ALL, vid)[1] for vid in (1, 2)]
         check(got == [[], [1], [1], []], f"learning: not without a tag where the port takes tagged frames only, nor in a VLAN that it isn't in {got}")
 
@@ -127,10 +142,14 @@ def main():
         got = switch({P: 2}, {MIRROR: 8 << 1 | 1, COPIED: 1 << 16 + P})(P, ALL)
         check(got == ({(8, None)}, [1]), f"one that is copied to a mirror port: that gets what came in, once, and nobody else does {got}")
         group = sum(1 << p for p in (Q, 7))
-        way = switch({P: 2}, {LOOKUP: 8, **{IGMP + 4 * p: 0x2a for p in range(10)}}, [(0x5cb8, 0), (0x5cbc, (group & 3) << 30 | 0x1f010203), (0x5cc0, group >> 2), (0x5cac, 4 << 8 | 3)])
-        got = [way(p, "01:00:5e:01:02:03", ip="239.1.2.3") for p in (P, 3)] + [way(p, "01:00:5e:00:00:16", dl_type="0x0800", nw_proto="2") for p in (P, 3)]
-        check(got == [(set(), [1]), ({(Q, None), (7, None)}, [1]), (set(), [1]), ({("cpu", None)}, [1])],
-              f"a stream to a group in the table and an IGMP report: from a port that is learning nowhere, but the switch learns; from another to the group, and to the CPU {got}")
+        way = switch({P: 2}, {LOOKUP: 8, **SNOOP}, [(0x5cb8, 0), (0x5cbc, (group & 3) << 30 | 0x1f010203), (0x5cc0, group >> 2), (0x5cac, 4 << 8 | 3)])
+        got = [way(p, "01:00:5e:01:02:03", ip="239.1.2.3") for p in (P, 3)] + [way(p, REPORT, **IS_IGMP) for p in (P, 3)]
+        check(got == [(set(), [1]), ({(Q, None), (7, None)}, [1])] + [({("cpu", None)}, [1])] * 2,
+              f"a stream to a group in the table: from a port that is learning nowhere, but the switch learns; from another to the group. An IGMP report from either to the CPU {got}")
+        regs = {**SNOOP, LIMIT_IN + 4 * P: 1 << 20 | 64, MIRROR: 8 << 1 | 1, COPIED: 1 << 16 + P}
+        got = [limits(switch({P: s}, regs).flows, P, REPORT, **IS_IGMP) for s in range(4)]
+        check(got == [{to: [101 + P] for to in ("cpu", 8, *(["learn"] if s >= 2 else []))} for s in range(4)],
+              f"an IGMP report from a closed port, too, passes the limit on what the port takes in, once, and then the mirror port gets its copy {got}")
 
         write_image(image, {}, LOOP)
         with Sim(image, board=BOARD, rtlsim=a.rtlsim, args=["--quiet"]) as sim:

@@ -149,7 +149,11 @@ The flows are in table 2 (`src/fabric/compiler.cpp`), above the unicast ones:
 
 1. **The IGMP trap** (priority 150, 151): IP protocol 2 goes to the CPU, with
    its ingress port, and tagged or not as it came in. The firmware's handler
-   sends the forwarded copies itself.
+   sends the forwarded copies itself. Table 0 lets it through from a port that
+   isn't forwarding, too (251, 252), if the port would take the frame in
+   otherwise: an RTL8372's CPU got all 48 reports each from a disabled, a
+   blocking and a learning port (2026-12-30), and none, from a forwarding one,
+   whose tag the port doesn't take. Dropping them is up to the firmware.
 2. **A snooped group** (120): for each entry and VLAN, the group's address goes
    to the entry's members that are in the VLAN, tagged or untagged as the VLAN
    has them. A port that isn't forwarding gets nothing, as everywhere.
