@@ -33,6 +33,7 @@ none does, the fault is likely in this branch.
 | Typed characters come in at the serial line's speed, the first one too | a long line that is typed at once arrives whole, and so does a command that is typed at the first prompt; RTLPlayground before the object model lost 16 characters of every line of 40, now and then of a shorter one, and often the first command, when something was connected to a port | `serial-speed` | |
 | The chip counts the addresses it has learned | `stat`, `state.port.N.macs` and the web page's "Devices learned" show each port's, where they said 0 | `learned-count` | |
 | The chip has a new random number only when the firmware asks for one | a firmware that forgets to ask gets the last one again, so that two logins to the web page share an ID; before, every read gave another. RTLPlayground always asks. The number has 48 bits, not 64 | `random-when-asked` | |
+| Hundreds of hosts that come or go at once don't freeze the switch | with `--ofp`, the whole simulated switch, its console too, could stand still for 10 s and more, again and again, when some hundred hosts were learned or forgotten at the same time, as in a flood of addresses: rtlsim and Open vSwitch each waited for the other to read. With 2,000 hosts that all say something each second, twelve switches at once, `main` stood still in 10 of 15 runs of half a minute, twice and for 10 s or more, and knew 128 to 1,874 of them at the end | `read-while-sending`, on top of `l2-stays-on-reconnect` | |
 
 **Using it**
 
