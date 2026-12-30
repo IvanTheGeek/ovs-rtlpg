@@ -91,8 +91,8 @@ public:
 	// command written while one is busy is dropped (reported, table-busy).
 	// 0: done at once, as it was.
 	unsigned busy_reads = 0;
-	// A busy command done now (a chip reset lasts longer than any command).
-	void settle() { if (m_busy.on) table_done(); }
+	// A chip reset: no VLAN, address or group is left, nor a command under way.
+	void restart();
 	// The counters a port has (0x0f60, STAT_GET): what set_counter() put there,
 	// and what passed() counted since the start: frames that came in or went
 	// out, and their bytes, without the FCS. Which index holds what is from

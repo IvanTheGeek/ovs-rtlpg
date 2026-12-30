@@ -203,6 +203,7 @@ private:
 	std::chrono::steady_clock::time_point m_link_lost[10];
 	void relink(unsigned phys_port, const std::function<void()> &change);
 	void model_cages();
+	u32 cage_modes(u32 v);
 	bool cage_off(unsigned phys_port) const;
 	bool m_int0_pulse = false;
 	bool m_window_off = false;		// bank window unmapped: the flash is busy

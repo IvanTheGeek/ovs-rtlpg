@@ -128,7 +128,9 @@ traced. Registers that need behaviour get a handler:
   padding, so that it counts for fewer bytes, and what a host with TSO on
   hands over in one piece, up to 64 KB, is one frame. A chip reset clears
   the counters.
-- **Reset** (`REG_RESET`, chip reset): resets the CPU; flash and the PHY state persist.
+- **Reset** (`REG_RESET`, chip reset): resets the CPU, and puts the registers
+  and the tables back to their start, as at power-on; flash, xdata and the PHY
+  state persist.
 - **Random number** (`RAND_NUM*`): 48 bits, new ones when bit 3 of `RLDP_RLPP`
   asks for them. The seconds counter.
 

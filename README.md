@@ -30,8 +30,9 @@ whole thing behaves as a real managed switch with an IP. See
   LACP, LLDP).
 
 Not modelled: analog PHY/SerDes behaviour, line-rate throughput or latency,
-the exact L2 hash/capacity, and the boot ROM. A chip reset reloads the code
-and restarts the CPU. Why some resets hang real hardware is not known; under
+the exact L2 hash/capacity, and the boot ROM. A chip reset reloads the code,
+restarts the CPU and puts the switch back to its start: a setting that wasn't
+saved is gone. Why some resets hang real hardware is not known; under
 `--control` (or with `--early-reset-hang`) a reset made by the application
 before its switch init hangs the chip until a power cut, as the 8x's did on
 the bench, with the end of RTLPlayground's switch init as a proxy trigger
@@ -240,7 +241,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, the port counters, loop detection, BPDUs, LACP and LLDP, spanning tree's port states, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, its random number, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, what a chip reset leaves behind, the port counters, loop detection, BPDUs, LACP and LLDP, spanning tree's port states, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, its random number, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -268,7 +269,8 @@ for what they need, not for a time that should be enough.
   while frames pass on the wire or by Open vSwitch's count.
 - **`tests/ofp`** stands in for OVS on the OpenFlow connection: which hosts
   stay learned when OVS connects anew, that many new ones are learned at once,
-  that the flows change in one step, and that rtlsim reads while it waits to send.
+  that the flows change in one step, that a chip reset takes them back, and that
+  rtlsim reads while it waits to send.
 - **`tests/uart`** measures how fast typed characters come in: as fast as the
   serial line has them, and the first one takes its time as well.
 - **`tests/fw`** drives a firmware image through control mode
@@ -290,7 +292,8 @@ for what they need, not for a time that should be enough.
   same with an SFP cage's module and SerDes.
 - **`tests/chip`** asks the chip as a firmware would, without one: the VLAN and
   address tables, which addresses go with a port's link, the flash's commands,
-  its random number, and where the CPU's frames go.
+  its random number, where the CPU's frames go, and what a chip reset leaves
+  behind.
 - **`tests/multicast`** follows a stream to an IP multicast group in the table,
   one that isn't, and one with an entry for a single sender.
 - **`tests/cpu`** has small programs for the 8051: its timers, asleep and

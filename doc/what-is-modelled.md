@@ -25,6 +25,7 @@ logged ("unmodelled").
 | Flash times, with `--flash-timing` or `--control` | datasheet, and writes measured on an RTL8373 (`src/sys/flashctl.h`) | Without either option everything is at once |
 | Banked code reads 0 while the flash is busy | measured, RTL8373 | |
 | Values after a reset: port states, loop detection, the trap's port, LACP frames dropped, the longest frame, both SerDes off | measured (`seed_chip()`, `src/sys/system.cpp`) | Every other register reads 0 until it is written |
+| What a chip reset, the firmware's or `--control`'s, leaves of the settings: none, so that one that wasn't saved is gone; the flash and its controller, xdata, and the PHYs with their links stay | the switch's registers measured, by four that an RTL8372's firmware writes on a command only (`chip_reset()`, `src/sys/system.cpp`); xdata and the flash's controller, RTL8373; a PHY's link, RTL8372 | The VLAN and L2 tables are assumed to go along, and a PHY's settings to stay |
 | The random number: 48 bits, the same ones until the firmware asks for others | measured, RTL8372 (`src/sys/switch_core.cpp`) | What it is before the first time: 0 here. Every run of rtlsim has the same ones, so that a test can be repeated |
 | A reset before the switch is set up hangs the chip (`--early-reset-hang`) | measured, RTL8373 | Why it hangs isn't known; the end of the firmware's set-up stands in for it |
 

@@ -11,6 +11,8 @@ The test writes the SerDes's modes as a firmware does:
 - from one mode to another the link goes and is back;
 - an empty cage has none in any mode. It goes with the module that is pulled,
   and comes with one that is put in;
+- a chip reset switches both off, and the firmware hears nothing of it. The
+  links are back once it has set the cages up again;
 - the cage's LOS pin goes by the light from the other end, not by the SerDes;
 - a copper port doesn't go by them, not even one with a PHY beside the chip;
 - with --nic the wire is dead without a link, and has --link's speed with one;
@@ -26,7 +28,8 @@ from rtlsim_ctl import Sim
 PHYS = os.path.join(HERE, "../../boards/hasivo_s600w_4gt_2xgt_se.json")		# with a PHY where BOARD has a cage
 ONE, TWO = 8, 3				# physical: the ports of cages 1 and 2
 LOS = {ONE: 1 << 37 - 32, TWO: 1 << 51 - 32}	# their pins, in GPIO_INPUT_1
-MODES, OFF = 0x7b20, 0x1f
+MODES, OFF, RESET = 0x7b20, 0x1f, 0x24
+LOOP = b"\x00\x80\xfd"			# nop, sjmp to it: until the chip reset comes
 TEN, TWO_AND_A_HALF, GIG = 0x1a, 0x16, 0x04
 MODULE = bytes(256)			# what is in its EEPROM is the firmware's business
 failures = 0
@@ -134,6 +137,15 @@ def registers(rtlsim, image):
         sim.sfp(1, MODULE[1:] + b"\1")
         check(sim.links() == (all_up, []), "another one in its place: it keeps its link")
 
+        sim.reset()
+        sim.run(1)
+        got = sim.reg(MODES) & modes(OFF, OFF), sim.links(), bool(sim.peek("s:0x88", 1)[0] & 2), sim.nic_inject(ONE, BROADCAST), sim.sends()
+        check(got == (modes(OFF, OFF), ({P: 2}, []), False, False, [P]),
+              f"a chip reset: both are off, neither has a link, no frame passes there, and no interrupt is left of it {got}")
+        sim.write(MODES, modes(TEN, TEN))
+        got = sim.links(), sim.nic_inject(ONE, BROADCAST), sim.sends()
+        check(got == ((all_up, [TWO, ONE]), True, [TWO, P, ONE]), f"both on again: the links are back, and the firmware is told {got}")
+
         sim.write(MODES, modes(OFF, TEN))
         sim.link(ONE, False)
         sim.links()
@@ -177,6 +189,10 @@ def main():
         got = port_mods(a.rtlsim, image, sock, "--sfp", f"1={module}", ports=(P, ONE, TWO))
         check(got == [[(ONE, True), (TWO, True)], [(ONE, False)], [(ONE, True)]] + [[(ONE, False)], [(ONE, True)]],
               f"--ofp, a module in cage 1, both switched on, off, and so on: both are taken down at first, and 1 comes up while it is on {got}")
+        write_image(image, first, on, code(reg_write(RESET, 1)) + LOOP)
+        got = port_mods(a.rtlsim, image, sock, "--sfp", f"1={module}", ports=(P, ONE, TWO))
+        check(got == [[(ONE, True), (TWO, True)], [(ONE, False)], [(ONE, True)]] + [[(ONE, False)], [(ONE, True)]],
+              f"... and with a chip reset in place of switching them off: the same {got}")
         write_image(image, first, HALT)
         with firmware(a.rtlsim, image, "--ofp", sock) as (p, _):
             ovs = Ovs(sock, ports=(P, ONE, TWO))
