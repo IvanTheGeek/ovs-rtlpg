@@ -237,9 +237,10 @@ Open vSwitch has mirrors of its own, but no OpenFlow message sets them, and the
 port that such a mirror sends to gets nothing else; the chip's does.
 
 Still to do: per-port learning off, the egress tag mode (`VLAN_PORT_EGR_TAG`),
-and the firmware's static entries for 01:80:c2:00:00:00. Unknowns: the ageing
-time register (300 s, `--ageing S` for tests), and whether a full L2 table
-floods (it does here).
+the firmware's static entries for 01:80:c2:00:00:00, and the registers for the
+ageing time (300 s here, `--ageing S` for tests). What these mean on a chip is in
+[doc/what-is-modelled.md](doc/what-is-modelled.md). Unknown: whether a full L2
+table floods (it does here).
 
 Note: `isolate P PORTS` writes exactly that mask, without the CPU port, so
 port P can't reach the switch's own address afterwards. That's the
