@@ -37,9 +37,9 @@ def compiled(rtlsim, image, regs):
             for t, p, m, a in re.findall(r"^table=(\d+),priority=(\d+)(.*) actions=(.*)$", out, re.M)]
 
 
-def follow(flows, port, dst, vid=None, src="02:00:00:00:00:01"):
-    """Who gets a frame that came in on a port, not an IP one: [(who, VID)], the VID None without a tag.
-    "cpu" is the CPU, "learn" the chip's own copy, by which it learns the source."""
+def follow(flows, port, dst, vid=None, src="02:00:00:00:00:01", **fields):
+    """Who gets a frame that came in on a port: [(who, VID)], the VID None without a tag. "cpu" is the CPU, "learn" the
+    chip's own copy, by which it learns the source. It isn't an IP one, but for what fields have: dl_type="0x0800"."""
     meta, got = 0, []
 
     def matches(field, want):
@@ -48,7 +48,7 @@ def follow(flows, port, dst, vid=None, src="02:00:00:00:00:01"):
             return (0 if vid is None else 0x1000 | vid) & int(mask or "0x1fff", 0) == int(value, 0)
         if field == "metadata":
             return meta & int(mask, 0) == int(value, 0)
-        return {"in_port": str(port + 1), "dl_dst": dst, "dl_src": src}.get(field) == want
+        return {"in_port": str(port + 1), "dl_dst": dst, "dl_src": src, **fields}.get(field) == want
 
     def go(table):
         """What the tables do with the frame, from this one on"""

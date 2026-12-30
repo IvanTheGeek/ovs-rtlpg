@@ -72,8 +72,9 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 
 	// 0: a port that isn't forwarding takes in only BPDUs, which reach the CPU
 	// (silicon: "BPDUs reach the CPU even on a blocked port"; LACP doesn't,
-	// unless it is trapped, below). While it is learning, every frame goes on
-	// for its source to be learned, as one does that the chip keeps, below.
+	// unless it is trapped, below), and IGMP, further below. While it is
+	// learning, every frame goes on for its source to be learned, as one does
+	// that the chip keeps, below.
 	for (unsigned p : ports) {
 		if (forwarding(p))
 			continue;
@@ -122,7 +123,32 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		fl.push_back(r);
 	}
 
-	// 0: classify
+	// IGMP snooping is on (`igmp on`) if any port carries the trap bits. Scan all
+	// ports, not just this board's, since the firmware programs its own MIN..MAX
+	// range and IGMP_TRAP_CFG is not cleared on `igmp off`. (A flood/off port
+	// reads 0x15, an unprogrammed one 0, neither of which match.)
+	bool igmp_on = false;
+	for (unsigned p = 0; p <= CPU_PORT; p++)
+		if ((core.reg(IGMP_PORT_CFG + 4 * p) & IGMP_TRAP) == IGMP_TRAP) {
+			igmp_on = true;
+			break;
+		}
+
+	// 0: classify. What a port takes in goes on; if it isn't forwarding, that is
+	// IGMP alone, while it is trapped (table 2). An RTL8372's CPU got all 48
+	// reports each from a port that was disabled, blocking and learning.
+	// (RTLPlayground's firmware drops them while its spanning tree is on.)
+	auto take = [&](unsigned p, flow f) {
+		fl.push_back(f);
+		if (forwarding(p) || !igmp_on)
+			return;
+		f.priority = 250 + f.priority / 100;
+		f.eth_type = ETH_P_IP;
+		f.ip_proto = IPPROTO_IGMP;
+		if (state(p) != 2)
+			f.goto_table = TABLE_L2;	// nobody is learned
+		fl.push_back(f);
+	};
 	for (unsigned p : ports) {
 		unsigned const mode = (core.reg(REG_INGRESS) >> (2 * p)) & 3;
 		bool const filter = filtering && (core.reg(VLAN_IGR_FLTR) >> p & 1);
@@ -138,7 +164,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 				f.write_meta = isolation(p) | (tagged ? 0 : META_UNTAGGED);
 				f.write_meta_mask = META_ISOLATION | META_UNTAGGED;
 				f.goto_table = TABLE_LEARN;
-				fl.push_back(f);
+				take(p, f);
 			}
 		}
 		if (mode == 2)
@@ -151,7 +177,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			f.write_meta = isolation(p);
 			f.write_meta_mask = 0x3ff;
 			f.goto_table = TABLE_LEARN;
-			fl.push_back(f);
+			take(p, f);
 			continue;
 		}
 		for (unsigned v = 1; v < 4095; v++) {
@@ -163,7 +189,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			f.write_meta = isolation(p);
 			f.write_meta_mask = 0x3ff;
 			f.goto_table = TABLE_LEARN;
-			fl.push_back(f);
+			take(p, f);
 		}
 	}
 
@@ -226,16 +252,6 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	// untagged report and not from a VID 1 or VID 0 tagged one), unlike every
 	// other frame to the CPU. So pop the tag table 0 pushed; fabric.cpp hands
 	// an untagged frame to the NIC as it is.
-	// Any port carrying the trap bits means snooping is on. Scan all ports, not
-	// just this board's, since the firmware programs its own MIN..MAX range and
-	// IGMP_TRAP_CFG is not cleared on `igmp off`. (A flood/off port reads 0x15,
-	// an unprogrammed one 0, neither of which match.)
-	bool igmp_on = false;
-	for (unsigned p = 0; p <= CPU_PORT; p++)
-		if ((core.reg(IGMP_PORT_CFG + 4 * p) & IGMP_TRAP) == IGMP_TRAP) {
-			igmp_on = true;
-			break;
-		}
 	if (igmp_on) {
 		flow t = make(TABLE_L2, 150);
 		t.eth_type = ETH_P_IP;

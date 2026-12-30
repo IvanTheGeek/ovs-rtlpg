@@ -12,8 +12,9 @@
 //     multicast address that the chip is to trap is copied to the controller,
 //     and one that it is to trap or drop goes on only for its source to be
 //     learned (sys/rma.h), which a bit of metadata says; and a port that isn't
-//     forwarding (MSTP_STATES 0x5310) takes in BPDUs only, but while it is
-//     learning, all goes on in that same way.
+//     forwarding (MSTP_STATES 0x5310) takes in BPDUs only, and IGMP while the
+//     chip is to trap that, but while it is learning, all goes on in that same
+//     way.
 //   1 learn: a frame whose (VID, source MAC) the L2 table has on its ingress
 //     port goes on; any other is also copied to the controller, which learns
 //     it into the L2 table. A dynamic entry's flow has the ageing time as
