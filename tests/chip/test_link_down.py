@@ -272,7 +272,7 @@ def main():
             teach(P, B)
             group(1 << P | 1 << Q)
             group(1 << Q)
-            check(table(), {S: P, A: Q, B: P}, "a port that has a link is taken out: its addresses stay (assumed)")
+            check(table(), {S: P, A: Q, B: P}, "a port that has a link is taken out: its addresses stay")
             group(1 << P | 1 << Q)
             sim.link(P, False)
             group(1 << P)
