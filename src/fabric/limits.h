@@ -22,6 +22,7 @@
 //   dropped: at 100 frames a second and a burst of 512, 1,019 got through in 5
 //   s. The burst is in frames then; in bytes with a rate in kbit/s, as 84
 //   frames of 109 bytes got through in 5 s at 1 kbit/s and a burst of 8,192.
+// The source of a frame that a storm's limit drops is learned: seen on an RTL8372.
 //
 // A port's own limit has no burst that a firmware sets. Measured on an RTL8372,
 // with frames at 2.5 Gbit/s and limits of 1, 10 and 100 Mbit/s:
@@ -56,8 +57,6 @@
 //   machine. So a storm's burst is 10 ms at the rate or more, whatever the
 //   chip's meter has, and a port that drops lets 5 ms at the rate in at once,
 //   where that is more than 64 KB: over 100 Mbit/s.
-// Not known: whether the chip learns the source of a frame that is over a
-// storm's limit. Here it does.
 #ifndef RTLSIM_LIMITS_H
 #define RTLSIM_LIMITS_H
 
