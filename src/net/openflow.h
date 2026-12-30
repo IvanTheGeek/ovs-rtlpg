@@ -10,10 +10,13 @@
 // then one table-miss flow to the controller, so every frame on a front port
 // is a packet-in for the CPU port. set_flows() sends only the difference to
 // what is installed (adds, and strict deletes), and a reconnect installs the
-// whole set again. The CPU's frames are packet-outs.
+// whole set again. Either is one bundle, so the switch goes from the old flows
+// to the new ones in one step, and no frame meets a part of them. The CPU's
+// frames are packet-outs.
 //
 // Messages: HELLO, ECHO, FEATURES, SET_CONFIG, FLOW_MOD, PORT_DESC,
-// PORT_STATUS, PACKET_IN, PACKET_OUT, FLOW_REMOVED, BARRIER, ERROR (logged).
+// PORT_STATUS, PACKET_IN, PACKET_OUT, FLOW_REMOVED, BARRIER, bundles (an
+// extension of 1.3), ERROR (logged; one about a bundle has all flows sent anew).
 #ifndef RTLSIM_OPENFLOW_H
 #define RTLSIM_OPENFLOW_H
 
@@ -53,7 +56,9 @@ private:
 	void handle(u8 type, u32 xid, const u8 *body, size_t len);
 	void port(const u8 *p, bool deleted);
 	void start();
+	void replace();
 	void sync();
+	void bundle(u16 type);
 	void flow_mod(u8 command, const flow &f);
 	void drop();
 
@@ -61,6 +66,7 @@ private:
 	int m_listen = -1, m_conn = -1;
 	std::vector<u8> m_in;
 	u32 m_xid = 1;
+	bool m_bundles = true, m_open = false;			// flow_mod() goes into one; there is one
 	std::vector<flow> m_flows;				// what should be installed
 	std::map<std::string, flow> m_installed;		// by match text
 	u64 m_cookie = u64(time(nullptr)) << 32;		// the last flow's; another run has others

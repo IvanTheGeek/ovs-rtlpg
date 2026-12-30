@@ -135,9 +135,12 @@ A pure function of the register file, the tables and the board
 (`src/fabric/compiler.h`). It produces a complete, readable flow set
 (ovs-ofctl-like text, `rtlsim --print-flows`); golden tests check the text
 for firmware configurations without OVS (rtlpg-tests's `fabric/`). The controller
-installs only the difference to what is installed (adds, strict deletes);
-the plan was an OpenFlow bundle with replace-flows semantics, and that can
-come back if a half-applied update ever shows.
+installs only the difference to what is installed (adds, strict deletes), as one
+OpenFlow bundle: OVS takes all of it at once, so no frame meets a part of an
+update. Before, a change of one port lost other ports' frames: the flood rules
+match on the isolation mask, which leaves out the ports that aren't forwarding,
+so the old rule went before the new one came. If OVS refuses a bundle, it gets
+all flows anew, one by one.
 
 It reads while it waits for room to send. OVS reads nothing while 100 of its own
 answers and notices wait for room, so each could wait for the other once some
