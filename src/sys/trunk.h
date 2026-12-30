@@ -15,9 +15,11 @@
 // - an address is learned on the member its frame came in on (commit 8b7306f);
 // - all else is each port's own: its STP state, PVID, VLANs, isolation.
 //
-// Not known: the hash. Here it is Open vSwitch's, of the MACs, the VLAN, the IP
-// addresses and the TCP ports, the same in both directions, and what the
-// firmware sets for a group (TRK_HASH_CTRL, 0x4f48 + 4 * group) isn't followed.
+// The hash isn't the chip's. Here it is Open vSwitch's, of the MACs, the VLAN, the
+// IP addresses and the TCP ports, the same in both directions, and what the
+// firmware sets for a group (TRK_HASH_CTRL, 0x4f48 + 4 * group) isn't followed. An
+// RTL8372 was seen to pick one of two members by the lowest bit of every half byte
+// in the MACs, IP addresses and ports: by whether the number of ones is odd.
 // The frames that rtlsim switches by itself, the CPU's, take the lowest member.
 #ifndef RTLSIM_TRUNK_H
 #define RTLSIM_TRUNK_H
