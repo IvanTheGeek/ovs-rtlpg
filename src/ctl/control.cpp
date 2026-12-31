@@ -635,7 +635,7 @@ bool controller::request(const std::string &line, std::string &reply)
 			unsigned const p = unsigned(parse_num(w[1]));
 			if (p > 9)
 				throw ctl_error("port: 0-9");
-			int const sp = w[2] == "down" ? rtl837x_system::LINK_DOWN : w.size() == 4 ? parse_speed(w[3]) : 2;
+			int const sp = w[2] == "down" ? rtl837x_system::LINK_DOWN : w.size() == 4 ? parse_speed(w[3]) : rtl837x_system::UNSAID;
 			m_links[p] = sp;
 			m_sys->set_link(p, sp);
 			peers();

@@ -14,7 +14,8 @@ whole thing behaves as a real managed switch with an IP. See
 - The switch core: the register handshake, SerDes, SMI/PHY, and the VLAN / L2 /
   counter tables. A port that the firmware switches off has no link, and
   neither has what is on it. The port of an SFP cage has one only with a module
-  in the cage that the firmware has set the port up for.
+  in the cage that the firmware has set the port up for, and at the speed that
+  the cable's other end has.
 - The CPU-port NIC, the I2C master and SFP modules, and (on PoE boards) an
   RTL8238B PoE-controller stub.
 - The fabric: a compiler from the chip's register state to an OpenFlow flow
@@ -122,12 +123,16 @@ where the source omits it. The built-in default is the SWTG024AS
 `--sfp SLOT=EEPROM.bin` inserts a module in cage 1 or 2: its detect pin goes
 low and its EEPROM (SFF-8472 A0h, plus A2h diagnostics if the file is 512
 bytes) answers on the cage's I2C bus. `tools/mksfp.py` writes one
-(`--speed 10g|1g`, `--vendor`, `--model`); give the cage's port a cable too
-(`--link 8=10g` for slot 1). It has its link once the firmware has read the
-module and switched the chip's SerDes for that port on (register 0x7b20), some
-time after the prompt. With an empty cage it never has one, nor with a firmware
-that leaves the SerDes off, as both are out of reset; and then what is at the
-cable's other end has none either.
+(`--speed 10g|2g5|1g|100m`, `--vendor`, `--model`); give the cage's port a cable
+too (`--link 8=up` for slot 1). It has its link once the firmware has read the
+module and set the chip's SerDes for that port to the module's speed (register
+0x7b20), some time after the prompt. With an empty cage it never has one, nor
+with a firmware that leaves the SerDes off, as both are out of reset, or sets it
+to another speed than the cable's other end has; and then what is there has none
+either. The other end has the speed that the module is made for, unless `--link`
+gives it another: with `--link 8=1g` and a 10G module there is a link once the
+firmware is told to set the port to 1G. Two simulated switches don't tell each
+other what they are set to, so each needs that option then.
 
 ## Options
 
@@ -140,7 +145,7 @@ cable's other end has none either.
 | `--board FILE` | the board (above) |
 | `--image FW` | initial flash contents (or the whole of it, in memory) |
 | `--cycles N` | run N machine cycles, or `0` for no limit |
-| `--link P=SPEED` | plug a cable into physical port P, whose other end does up to SPEED (`10m` `100m` `1g` `2g5` `5g` `10g`; `10m-half` `100m-half` only half duplex; `down`). A copper port links at the best that both ends offer, and the firmware sets what the port does; an SFP cage's links with a module in it (`--sfp`) that the firmware has set up |
+| `--link P=SPEED` | plug a cable into physical port P, whose other end does up to SPEED (`10m` `100m` `1g` `2g5` `5g` `10g`; `10m-half` `100m-half` only half duplex; `up` if that doesn't matter; `down`). A copper port links at the best that both ends offer, and the firmware sets what the port does; an SFP cage's links with a module in it (`--sfp`) that the firmware has set up, and at SPEED alone, or with `up` at the module's |
 | `--nic PATH --nic-port N` | wire physical port N to the CPU over a socket |
 | `--ofp PATH` | act as the OpenFlow controller of an OVS bridge on PATH |
 | `--sfp SLOT=FILE` | a module in an SFP cage, whose port has no link without one |
@@ -230,7 +235,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/phy`** switches a port's PHY off and on: its link, its frames, and
   the port on the OpenFlow switch; reads what the PHY says of the link;
   sets the speed and duplex that a port offers to the other end; and does the
-  same with an SFP cage's module and SerDes.
+  same with an SFP cage's module and SerDes, and each speed that these and the
+  cable's other end can have.
 - **`tests/topo`**: what `tools/rtlswitch.py` plugs into an SFP cage comes with
   a module.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests

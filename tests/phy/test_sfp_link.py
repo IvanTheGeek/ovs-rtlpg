@@ -6,9 +6,10 @@
 The test writes the SerDes's modes as a firmware does:
 - out of reset both are off, so a cage with a module and a cable has no link:
   no frame comes in, and the CPU's don't go out;
-- in any other mode it has one, at the speed of the cable's other end, and the
-  firmware is told of it, and of its end. Each cage goes by its own five bits;
-- from one mode to another the link goes and is back;
+- in a mode for the speed that the cable's other end has (test_sfp_speed.py) it
+  has one, and the firmware is told of it, and of its end. Each cage goes by its
+  own five bits;
+- from one mode to another for the same speed the link goes and is back;
 - an empty cage has none in any mode. It goes with the module that is pulled,
   and comes with one that is put in;
 - the cage's LOS pin goes by the light from the other end, not by the SerDes;
@@ -27,7 +28,7 @@ PHYS = os.path.join(HERE, "../../boards/hasivo_s600w_4gt_2xgt_se.json")		# with 
 ONE, TWO = 8, 3				# physical: the ports of cages 1 and 2
 LOS = {ONE: 1 << 37 - 32, TWO: 1 << 51 - 32}	# their pins, in GPIO_INPUT_1
 MODES, OFF = 0x7b20, 0x1f
-TEN, TWO_AND_A_HALF, GIG = 0x1a, 0x16, 0x04
+TEN, USX, TWO_AND_A_HALF = 0x1a, 0x0d, 0x16		# 10GBASE-R, USXGMII, which is 10G as well, and 2500BASE-X
 MODULE = bytes(256)			# what is in its EEPROM is the firmware's business
 failures = 0
 
@@ -95,28 +96,21 @@ def registers(rtlsim, image):
         check(dark == ([ONE, TWO], [ONE, TWO], []), f"their pins: no light from an empty cage, nor without a cable, and light with one {dark}")
 
         got = []
-        for m in ((TEN, OFF), (TEN, GIG), (OFF, GIG), (TEN, OFF), (OFF, OFF)):
+        for m in ((TEN, OFF), (TEN, TWO_AND_A_HALF), (OFF, TWO_AND_A_HALF), (TEN, OFF), (OFF, OFF)):
             sim.write(MODES, modes(*m))
             got.append(sim.links())
         want = [({P: 2, ONE: 4}, [ONE]), ({P: 2, ONE: 4, TWO: 5}, [TWO]), ({P: 2, TWO: 5}, [ONE]), ({P: 2, ONE: 4}, [TWO, ONE]), ({P: 2}, [ONE])]
         check(got == want, f"cage 1 on, 2 as well, 1 off, both changed at once, both off: each has a link while its own is on, and the firmware is told {got}")
         check(sim.dark() == [], f"their pins say light all the time {sim.dark()}")
 
-        got = []
-        for m in range(32):
-            sim.write(MODES, modes(m, 31 - m))
-            up = sim.links()[0]
-            got.append((ONE in up, TWO in up))
-        check(got == [(m != OFF, 31 - m != OFF) for m in range(32)], f"of the 32 modes only {OFF:#x} is off {[m for m in range(32) if not got[m][0]]}")
-
-        sim.write(MODES, modes(TEN, TEN))
+        sim.write(MODES, modes(TEN, TWO_AND_A_HALF))
         sim.links()
         got = []
-        for v in (modes(TEN, TEN), modes(TEN, TEN, 0x7ff), modes(TWO_AND_A_HALF, TEN, 0x7ff)):
+        for v in (modes(TEN, TWO_AND_A_HALF), modes(TEN, TWO_AND_A_HALF, 0x7ff), modes(USX, TWO_AND_A_HALF, 0x7ff)):
             sim.write(MODES, v)
             got.append(sim.links())
         all_up = {P: 2, ONE: 4, TWO: 5}
-        check(got == [(all_up, []), (all_up, []), (all_up, [ONE])], f"the same modes again, and the register's other bits: nothing happens. Another mode: the link goes and is back {got}")
+        check(got == [(all_up, []), (all_up, []), (all_up, [ONE])], f"the same modes again, and the register's other bits: nothing happens. Another mode for 10G: the link goes and is back {got}")
         got = sim.nic_inject(ONE, BROADCAST), sim.nic_inject(TWO, BROADCAST), sim.sends()
         check(got == (True, True, [TWO, P, ONE]), f"with a link: frames pass, both ways {got}")
 
@@ -125,7 +119,7 @@ def registers(rtlsim, image):
         check(got == (({P: 2, TWO: 5}, [ONE]), [ONE], False, [TWO, P]), f"cage 1's module pulled, its SerDes still on: no link there, and no light {got}")
         got = []
         for one in (OFF, TEN):
-            sim.write(MODES, modes(one, TEN))
+            sim.write(MODES, modes(one, TWO_AND_A_HALF))
             got.append(sim.links())
         check(got == [({P: 2, TWO: 5}, [])] * 2, f"off and on with the cage empty: nothing happens {got}")
         sim.sfp(1, MODULE)
@@ -134,15 +128,15 @@ def registers(rtlsim, image):
         sim.sfp(1, MODULE[1:] + b"\1")
         check(sim.links() == (all_up, []), "another one in its place: it keeps its link")
 
-        sim.write(MODES, modes(OFF, TEN))
+        sim.write(MODES, modes(OFF, TWO_AND_A_HALF))
         sim.link(ONE, False)
         sim.links()
         got = [sim.dark()]
-        sim.write(MODES, modes(TEN, TEN))
+        sim.write(MODES, modes(TEN, TWO_AND_A_HALF))
         got.append(sim.links())
-        sim.link(ONE, speed="1g")
+        sim.link(ONE, speed="10g")
         got.append(sim.links())
-        check(got == [[ONE], ({P: 2, TWO: 5}, []), ({P: 2, TWO: 5, ONE: 2}, [ONE])], f"the cable pulled while it was off: no link when it is on, until the cable is back {got}")
+        check(got == [[ONE], ({P: 2, TWO: 5}, []), (all_up, [ONE])], f"the cable pulled while it was off: no link when it is on, until the cable is back {got}")
 
     with Switch(image, board=PHYS, rtlsim=rtlsim, args=["--quiet"]) as sim:
         for p in (P, ONE, TWO):

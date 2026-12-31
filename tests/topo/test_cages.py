@@ -4,10 +4,11 @@
     tests/topo/test_cages.py [--rtlsim build/rtlsim]
 
 - A cable between two cages has a module at each end, a host in a cage has one:
-  for 1G, as the ports are, or for 10G if --link says so for that port.
+  for 1G, or for the speed that --link has for that port.
 - An empty cage gets none, nor does a copper port. One that the board file has
   stays, and so does one by --sfp: rtlsim takes a cage's last.
-- rtlsim takes them, and says of no cage that it is empty.
+- rtlsim takes them, and says of no cage that it is empty, or that its module is
+  made for another speed than its cable.
 
 Needs no root and no OVS. The image is an endless loop.
 """
@@ -19,6 +20,7 @@ import mksfp
 from rtlswitch import Lab, Net, DEFAULT_BOARD
 
 IMAGE = b"\x00\x40" + b"\x00\x80\xfd"		# the header; nop, sjmp to the nop
+SPEEDS = {0x67: "10g", 0x1f: "2g5", 0x0d: "1g", 0x01: "100m"}		# by the EEPROM's rate
 failures = 0
 
 
@@ -51,12 +53,12 @@ def main():
                 slot, path = value.split("=", 1)
                 with open(path, "rb") as f:
                     e = f.read()
-                got[int(slot)] = e[20:36].decode().strip(), {0x67: "10g", 0x0d: "1g"}[e[12]]
+                got[int(slot)] = e[20:36].decode().strip(), SPEEDS[e[12]]
         return got
 
     def takes(lab):
         """What rtlsim says to the switch's options, with a cable in every port that has something plugged in. Nothing is good"""
-        cables = [x for p in lab.board["ports"] if p["front"] in {**lab.hosts, **lab.ports} for x in ("--link", f"{p['phys']}=1g")]
+        cables = [x for p in lab.board["ports"] if p["front"] in {**lab.hosts, **lab.ports} for x in ("--link", f"{p['phys']}=up")]
         r = subprocess.run([a.rtlsim, "--image", image, "--board", lab.board_file, "--cycles", "1000", "--quiet", *cables, *lab.extra],
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         return r.stderr.strip() if r.returncode == 2 else f"exit code {r.returncode}: {r.stderr.strip()}"
@@ -71,6 +73,11 @@ def main():
     for what, lab, want in (("a host in cage 1", dict(hosts={"5": ip}), {1: ("RTLSIM", "1g")}),
                             ("hosts in both, --link has 10G for cage 1", dict(hosts={"5": ip, "6": None}, extra=["--link", "8=10g"]),
                              {1: ("RTLSIM", "10g"), 2: ("RTLSIM", "1g")}),
+                            ("... 2.5G and 100M", dict(hosts={"5": ip, "6": None}, extra=["--link", "8=2g5", "--link", "3=100m"]),
+                             {1: ("RTLSIM", "2g5"), 2: ("RTLSIM", "100m")}),
+                            ("... 10G at first and then 1G for cage 1, and just a cable in 2",
+                             dict(hosts={"5": ip, "6": None}, extra=["--link", "8=10g", "--link", "3=up", "--link", "8=1g"]),
+                             {1: ("RTLSIM", "1g"), 2: ("RTLSIM", "1g")}),
                             ("an interface in cage 2", dict(ports={"6": "eth9"}), {2: ("RTLSIM", "1g")}),
                             ("a host on copper alone", dict(hosts={"1": ip}), {}),
                             ("one in cage 1, for which the board has a module", dict(hosts={"5": ip}, board=board), {}),

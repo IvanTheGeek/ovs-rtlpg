@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mksfp.py - an SFP module's EEPROM (SFF-8472) for rtlsim --sfp.
 
-    tools/mksfp.py OUT.bin [--speed 10g|1g] [--vendor V] [--model M]
+    tools/mksfp.py OUT.bin [--speed 10g|2g5|1g|100m] [--vendor V] [--model M]
                    [--serial S] [--no-ddm]
 
 Writes 512 bytes: A0h (identity: type, encoding, rate, vendor, part number,
@@ -13,9 +13,11 @@ import argparse, struct
 
 SPEEDS = {  # transceiver code byte 3 / 6, encoding, rate in 100 Mb/s, wavelength
     "10g": (0x10, 0x00, 0x06, 0x67, 850),   # 10GBASE-SR, 64B/66B, 10.3 Gb/s
+    "2g5": (0x00, 0x00, 0x01, 0x1f, 850),   # 2.5G, which has no code there, 8B/10B, 3.125 Gb/s
     "1g": (0x00, 0x01, 0x01, 0x0d, 850),    # 1000BASE-SX, 8B/10B, 1.25 Gb/s
+    "100m": (0x00, 0x20, 0x02, 0x01, 1310), # 100BASE-FX, 4B/5B, 125 Mb/s
 }
-MODELS = {"10g": "SFP-10G-SR", "1g": "SFP-GE-SX"}
+MODELS = {"10g": "SFP-10G-SR", "2g5": "SFP-2G5-SX", "1g": "SFP-GE-SX", "100m": "SFP-FE-FX"}
 
 
 def field(s, n):
@@ -62,7 +64,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--speed", choices=SPEEDS, default="10g")
     ap.add_argument("--vendor", default="RTLSIM")
-    ap.add_argument("--model", help="SFP-10G-SR or SFP-GE-SX, by the speed")
+    ap.add_argument("--model", help="SFP-10G-SR, SFP-2G5-SX, SFP-GE-SX or SFP-FE-FX, by the speed")
     ap.add_argument("--serial", default="SIM0001")
     ap.add_argument("--no-ddm", action="store_true")
     a = ap.parse_args()

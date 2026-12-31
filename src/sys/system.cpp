@@ -21,7 +21,7 @@ static constexpr unsigned BANK_RET_DEPTH = 32;	// a guess; the managed image nee
 // has no PHY in it: 0 is port 3's, or an RTL8373's RTL8224's, and 1 is port 8's
 // (RTLPlayground's sds_pcs_config())
 static constexpr u16 SDS_MODES = 0x7b20;
-static constexpr u32 SDS_OFF = 0x1f;
+static constexpr u32 SDS_MODE = 0x1f;		// a mode's bits, and the one that is off
 static constexpr unsigned sds_shift(unsigned phys_port) { return phys_port == 8 ? 5 : 0; }
 
 rtl837x_system::rtl837x_system(std::unique_ptr<flash_controller> flash, const board &b)
@@ -138,6 +138,8 @@ void rtl837x_system::seed_chip()
 static constexpr struct { u8 speed, full; } OFFERS[] = {{0, 0}, {0, 1}, {1, 0}, {1, 1}, {2, 1}, {5, 1}, {6, 1}, {4, 1}};
 static constexpr u8 HALVES = 0x05, UP_TO_100M = 0x0f, UP_TO_2G5 = 0x3f;
 static constexpr u8 UP_TO[] = {0x03, UP_TO_100M, 0x1f, 0, 0xff, UP_TO_2G5, 0x7f};	// by speed code
+static constexpr u8 ONLY_100M = 0x08, ONLY_1G = 0x10, ONLY_2G5 = 0x20, ONLY_10G = 0x80;
+static constexpr u8 ONLY[] = {0x02, ONLY_100M, ONLY_1G, 0, ONLY_10G, ONLY_2G5, 0x40};	// by speed code
 
 // What a port's PHY is set to offer, by the registers that RTLPlayground writes
 // for port N speed and duplex (phy_set_speed()): 0x10 in MMD 7 has 10M and
@@ -224,15 +226,18 @@ void rtl837x_system::model_links()
 		m_copper |= 1u << p.phys;
 		m_10g |= u16(p.is_10g) << p.phys;
 	}
-	for (auto &c : m_board.sfp)
+	std::fill_n(m_other, 10, UP_TO[2]);
+	for (auto &c : m_board.sfp) {
 		m_copper &= ~(1u << c.phys);
+		m_cages |= 1u << c.phys;
+		m_other[c.phys] = 0;
+	}
 	// Out of reset a PHY negotiates and offers all it can: 0, 0x10 and 0x20 of
 	// MMD 7 and 0xa400 as an RTL8372N's port had them that nobody had set
 	// (RTLPlayground's issue 635), 0x20 of a 10G PHY as an RTL8261BE has it
 	// (its commit dbcfccf), and 1G with them, though its register wasn't read.
 	for (u8 p = 0; p < 10; p++)
 		if (m_copper >> p & 1) {
-			m_other[p] = UP_TO[2];
 			m_core.set_phy(p, 7, 0x10, 0x15e1);
 			m_core.set_phy(p, 7, 0x20, m_10g >> p & 1 ? 0x7181 : 0x6081);
 			m_core.set_phy(p, 31, 0xa412, 0x0200);
@@ -335,18 +340,17 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 	m_link[phys_port] = speed;
 	model_los();
 	if (speed != LINK_DOWN)
-		m_other[phys_port] = UP_TO[speed & 7] & (speed & HALF ? HALVES : 0xff);
+		m_other[phys_port] = !(m_cages >> phys_port & 1) ? UP_TO[speed & 7] & (speed & HALF ? HALVES : 0xff)
+			: speed == UNSAID ? 0 : ONLY[speed & 7];
 	if (was || link(phys_port) != LINK_DOWN)
 		link_changed(phys_port);
 }
 
 int rtl837x_system::link(unsigned p) const
 {
-	if (p >= 10 || m_link[p] == LINK_DOWN || cage_off(p))
+	if (p >= 10 || m_link[p] == LINK_DOWN)
 		return LINK_DOWN;
-	if (!(m_copper >> p & 1))
-		return m_link[p] & 7;
-	u8 const both = m_offer[p] & m_other[p];
+	u8 const both = offered(p) & other_end(p);
 	return both ? OFFERS[std::bit_width(both) - 1].speed : LINK_DOWN;
 }
 
@@ -359,31 +363,61 @@ void rtl837x_system::link_changed(unsigned phys_port)
 	m_int0_pulse = true;
 }
 
-// An SFP cage's port has no link without a module in the cage, nor while its SerDes
-// is off. The firmware switches that on once it has read the module, and off when
-// the module goes. On an RTL8372 with a DAC between two cages, SDS_OFF for one took
-// the link from both at once, every time, and another mode brought it back. (With an
-// SFP module for copper it was the switch's side only: such a module has a PHY of
-// its own, by which the cable's other end keeps its link. Here it loses it.)
-bool rtl837x_system::cage_off(unsigned p) const
+// The speed of a SerDes's mode, by RTLPlayground's names for them (enum
+// sds_modes, rtl837x_serdes.h). A mode has one line rate, at which it sends and
+// for which it listens, so that is all it can link at: 1.25 GBd in SGMII and
+// 1000BASE-X, 3.125 in the 2.5G kinds of both, 10.3125 in 10GBASE-R and
+// USXGMII, and 125 MBd in 100BASE-FX. 0x1f is off, and no other mode is known.
+static u8 speed_of(u32 mode)
 {
-	for (size_t i = 0; i < m_board.sfp.size(); i++)
-		if (m_board.sfp[i].phys == p)
-			return !(i < m_sfp_in.size() && m_sfp_in[i]) || (m_core.reg(SDS_MODES) >> sds_shift(p) & SDS_OFF) == SDS_OFF;
-	return false;
+	switch (mode) {
+	case 0x02: case 0x04:
+		return ONLY_1G;
+	case 0x05:
+		return ONLY_100M;
+	case 0x12: case 0x16:
+		return ONLY_2G5;
+	case 0x0d: case 0x1a:
+		return ONLY_10G;
+	}
+	return 0;
+}
+
+// The speed that a module is made for, by the rate in its EEPROM (SFF-8472, byte
+// 12 of A0h, in units of 100 MBd). One that says none of them goes with any.
+static u8 made_for(u8 rate)
+{
+	return rate >= 98 ? ONLY_10G : rate >= 25 && rate <= 32 ? ONLY_2G5 : rate >= 10 && rate <= 13 ? ONLY_1G : rate == 1 || rate == 2 ? ONLY_100M : 0xff;
+}
+
+// What a port can link at: a copper one at what its PHY offers, an SFP cage's
+// with a module in it at the speed that the firmware has set its SerDes to, once
+// it has read the module. It switches the SerDes off when the module goes. On an
+// RTL8372 with a DAC between two cages, both had a link with both set to 1G, to
+// 2.5G or to 10G. With one off, or one at 1G and the other at 10G, neither had.
+// With one at 2.5G and the other at 10G that one had none, and the one at 10G
+// took it for a link, for a second or for a minute, over which nothing came in:
+// here it has none. (With an SFP module for copper only the switch's side went:
+// such a module has a PHY of its own, by which the cable's other end keeps its
+// link. Here it loses it.)
+u8 rtl837x_system::offered(unsigned p) const
+{
+	if (m_cages >> p & 1)
+		return m_module[p] ? speed_of(m_core.reg(SDS_MODES) >> sds_shift(p) & SDS_MODE) : 0;
+	return m_copper >> p & 1 ? m_offer[p] : 0xff;	// or it isn't on this board
 }
 
 // A cage's link goes with any change of its SerDes's mode, and is back at once
-// if the new one isn't off: the second or two that it takes on a real switch
-// isn't modelled, nor whether the mode is one that the other end has. Out of
-// reset both are off: 0xbff is what an RTL8372's register had (RTLPlayground's
-// commit 51ed063, and the vendor firmware's first read in its howto_leds.md).
+// if the new one has the other end's speed: the second or two that it takes on a
+// real switch isn't modelled. Out of reset both are off: 0xbff is what an
+// RTL8372's register had (RTLPlayground's commit 51ed063, and the vendor
+// firmware's first read in its howto_leds.md).
 void rtl837x_system::model_cages()
 {
 	m_core.set_reg(SDS_MODES, 0x00000bff);
 	m_core.on_write(SDS_MODES, [this](u32 v) {
 		for (auto &c : m_board.sfp) {
-			u32 const mode = SDS_OFF << sds_shift(c.phys), old = m_core.reg(SDS_MODES);
+			u32 const mode = SDS_MODE << sds_shift(c.phys), old = m_core.reg(SDS_MODES);
 			if ((old ^ v) & mode)
 				relink(c.phys, [&] { m_core.set_reg(SDS_MODES, (old & ~mode) | (v & mode)); });
 		}
@@ -408,10 +442,8 @@ bool rtl837x_system::set_sfp(unsigned slot, const std::vector<u8> &eeprom)
 	m_i2c.attach(c.i2c_bus, 0x50, a0);
 	m_i2c.attach(c.i2c_bus, 0x51, a2);
 	set_gpio(c.detect_gpio, !in);
-	m_sfp_in.resize(m_board.sfp.size());
-	size_t const i = cp - m_board.sfp.data();
-	if (m_sfp_in[i] != in)
-		relink(c.phys, [&] { m_sfp_in[i] = in; });
+	if (u8 const is = in ? made_for(a0[12]) : 0; m_module[c.phys] != is)
+		relink(c.phys, [&] { m_module[c.phys] = is; });
 	model_los();
 	return true;
 }
@@ -420,11 +452,9 @@ bool rtl837x_system::set_sfp(unsigned slot, const std::vector<u8> &eeprom)
 // stayed low on an RTL8372 while the port's own SerDes was off.
 void rtl837x_system::model_los()
 {
-	for (size_t i = 0; i < m_board.sfp.size(); i++) {
-		board_sfp const &c = m_board.sfp[i];
+	for (auto &c : m_board.sfp)
 		if (c.los_gpio != board::NO_GPIO)
-			set_gpio(c.los_gpio, !(i < m_sfp_in.size() && m_sfp_in[i]) || !cable(c.phys));
-	}
+			set_gpio(c.los_gpio, !m_module[c.phys] || !cable(c.phys));
 }
 
 u32 rtl837x_system::code_flash_addr(u16 addr, u8 psbank) const
