@@ -64,6 +64,7 @@ std::vector<u32> fabric::inputs() const
 	std::vector<u32> v;
 	for (u16 r : s_inputs)
 		v.push_back(m_sys.core().reg(r));
+	v.push_back(m_sys.deaf());
 	return v;
 }
 
@@ -74,7 +75,7 @@ void fabric::update()
 		return;
 	m_last = std::move(in);
 	m_version = m_sys.tables().version;
-	m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_cfg));
+	m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_sys.deaf(), m_cfg));
 	compiles++;
 }
 

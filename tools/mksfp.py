@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mksfp.py - an SFP module's EEPROM (SFF-8472) for rtlsim --sfp.
 
-    tools/mksfp.py OUT.bin [--speed 10g|2g5|1g|100m] [--vendor V] [--model M]
+    tools/mksfp.py OUT.bin [--speed 10g|2g5|1g|100m] [--copper] [--vendor V] [--model M]
                    [--serial S] [--no-ddm]
 
 Writes 512 bytes: A0h (identity: type, encoding, rate, vendor, part number,
@@ -18,13 +18,14 @@ SPEEDS = {  # transceiver code byte 3 / 6, encoding, rate in 100 Mb/s, wavelengt
     "100m": (0x00, 0x20, 0x02, 0x01, 1310), # 100BASE-FX, 4B/5B, 125 Mb/s
 }
 MODELS = {"10g": "SFP-10G-SR", "2g5": "SFP-2G5-SX", "1g": "SFP-GE-SX", "100m": "SFP-FE-FX"}
+COPPER = {"10g": "SFP-10G-T", "2g5": "SFP-2G5-T", "1g": "SFP-GE-T", "100m": "SFP-FE-T"}	# modules for a copper cable
 
 
 def field(s, n):
     return s.encode("ascii")[:n].ljust(n, b" ")
 
 
-def a0(speed, vendor, model, serial, ddm):
+def a0(speed, vendor, model, serial, ddm, copper):
     t3, t6, enc, rate, wl = SPEEDS[speed]
     e = bytearray(256)
     e[0:3] = b"\x03\x04\x07"                # SFP, function defined by serial ID, LC
@@ -36,6 +37,10 @@ def a0(speed, vendor, model, serial, ddm):
     e[40:56] = field(model, 16)
     e[56:60] = field("1.0", 4)
     e[60:62] = struct.pack("!H", wl)
+    if copper:
+        e[2] = 0x22                         # RJ45, by which rtlsim knows it
+        e[3], e[6] = 0, 0x08 if speed == "1g" else 0	# 1000BASE-T
+        e[16:18] = e[60:62] = bytes(2)      # no fiber, no laser
     e[63] = sum(e[0:63]) & 0xff
     e[65] = 0x1a                            # TX_DISABLE, TX_FAULT, LOS
     e[68:84] = field(serial, 16)
@@ -55,20 +60,21 @@ def a2():
     return e
 
 
-def eeprom(speed, vendor="RTLSIM", model=None, serial="SIM0001", ddm=True):
-    return bytes(a0(speed, vendor, model or MODELS[speed], serial, ddm) + (a2() if ddm else b""))
+def eeprom(speed, vendor="RTLSIM", model=None, serial="SIM0001", ddm=True, copper=False):
+    return bytes(a0(speed, vendor, model or (COPPER if copper else MODELS)[speed], serial, ddm, copper) + (a2() if ddm else b""))
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("--speed", choices=SPEEDS, default="10g")
+    ap.add_argument("--copper", action="store_true", help="a module for a copper cable, which has a PHY of its own")
     ap.add_argument("--vendor", default="RTLSIM")
-    ap.add_argument("--model", help="SFP-10G-SR, SFP-2G5-SX, SFP-GE-SX or SFP-FE-FX, by the speed")
+    ap.add_argument("--model", help="SFP-10G-SR, SFP-2G5-SX, SFP-GE-SX or SFP-FE-FX, by the speed, or with a T, for copper")
     ap.add_argument("--serial", default="SIM0001")
     ap.add_argument("--no-ddm", action="store_true")
     a = ap.parse_args()
-    open(a.out, "wb").write(eeprom(a.speed, a.vendor, a.model, a.serial, not a.no_ddm))
+    open(a.out, "wb").write(eeprom(a.speed, a.vendor, a.model, a.serial, not a.no_ddm, a.copper))
 
 
 if __name__ == "__main__":

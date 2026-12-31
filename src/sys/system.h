@@ -59,14 +59,19 @@ public:
 	// the cable's other end has just the one that is given (offered()). UNSAID is
 	// a cable whose other end nobody has described: it has the speed that the
 	// module in the cage is made for, and for a copper port does up to 1G.
-	// phy_down(): the port itself keeps its link down, whatever the cable: its
-	// PHY is off, or it offers nothing that the other end has, or its cage is
-	// off. phy_switched is told of a change.
+	// A copper module in a cage has a PHY of its own: the port links with that,
+	// at the module's speed, whatever the cable's other end has.
+	// ends_down(): at how many of the cable's ends there is no link because of
+	// the port itself, whatever the cable. 2: its PHY is off, or it offers
+	// nothing that the other end has, or its cage is off. 1, its own alone: the
+	// same with a copper module, or its MAC forces the link down. phy_switched is
+	// told of a change.
 	static constexpr int LINK_DOWN = -1, HALF = 8, UNSAID = 16 | 2;
 	void set_link(unsigned phys_port, int speed);
 	int link(unsigned phys_port) const;
 	bool cable(unsigned phys_port) const { return m_link[phys_port] != LINK_DOWN; }		// is there one, link or not
-	bool phy_down(unsigned phys_port) const { return !(offered(phys_port) & other_end(phys_port)); }
+	int ends_down(unsigned phys_port) const;
+	u16 deaf() const;		// the ports with 1, bit n physical port n
 	std::function<void(unsigned phys_port)> phy_switched;
 	// Whether a cage's module is made for the speed of its cable's other end
 	bool module_fits(unsigned phys_port) const { return m_module[phys_port] & other_end(phys_port); }
@@ -192,18 +197,20 @@ private:
 	u16 m_copper = 0;		// ports with a PHY: the board's, but for its SFP cages
 	u16 m_10g = 0;			// ... those whose PHY does 10G, not 2.5G
 	u16 m_cages = 0;		// ports of SFP cages
+	u16 m_rj45 = 0;			// ... those with a copper module in the cage
 	u8 m_module[10] = {};		// ... what the module in each is made for (OFFERS), 0 if it is empty
 	u16 m_negotiating = 0;		// ... those that are on, and negotiate
 	u8 m_offer[10] = {};		// what each offers since it last began to, and
 	u8 m_other[10] = {};		// what the cable's other end does: a bit each (OFFERS), for a cage's 0 if nobody said
 	u8 offered(unsigned phys_port) const;
-	u8 other_end(unsigned phys_port) const { return m_other[phys_port] ? m_other[phys_port] : m_module[phys_port]; }
+	u8 other_end(unsigned phys_port) const { return m_other[phys_port] && !(m_rj45 >> phys_port & 1) ? m_other[phys_port] : m_module[phys_port]; }
 	u8 offer(u8 phy) const;
 	void negotiate(u8 phy);
 	void phy_status(u8 phy);
 	void link_changed(unsigned phys_port);
 	void relink(unsigned phys_port, const std::function<void()> &change);
 	void model_cages();
+	u32 force_mac(unsigned phys_port, u32 v);
 	bool m_int0_pulse = false;
 	bool m_window_off = false;		// bank window unmapped: the flash is busy
 	u64 m_reported_op = ~0ull;		// the operation (its start) last reported

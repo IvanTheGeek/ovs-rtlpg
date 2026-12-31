@@ -46,7 +46,7 @@ static of_action out(unsigned port)
 	return port == CPU_PORT ? of_action{of_action::CONTROLLER} : of_action{of_action::OUTPUT, port + 1};
 }
 
-std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b,
+std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b, u16 deaf,
 				const fabric_config &cfg)
 {
 	std::vector<flow> fl;
@@ -66,6 +66,14 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		return m;
 	};
 
+	// 0: a port that is down at its own end alone takes nothing in. OVS drops its
+	// frames as it is (net/openflow.h, take_link()), but for spanning tree's.
+	for (unsigned p : ports)
+		if (deaf >> p & 1) {
+			flow drop = make(TABLE_CLASSIFY, 500);
+			drop.in_port = p + 1;
+			fl.push_back(drop);
+		}
 	// 0: a port that isn't forwarding takes in only BPDUs, which reach the CPU
 	// (silicon: "BPDUs reach the CPU even on a blocked port"; LACP doesn't).
 	for (unsigned p : ports) {

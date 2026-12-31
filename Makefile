@@ -68,6 +68,7 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	python3 tests/phy/test_negotiation.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/phy/test_sfp_link.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/phy/test_sfp_speed.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/phy/test_one_end.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/topo/test_cages.py --rtlsim $(BUILD)/rtlsim
 ifneq ($(FW_IMAGE),)
 	python3 tests/fw/test_control.py $(FW_IMAGE) $(FWB) --rtlsim $(BUILD)/rtlsim

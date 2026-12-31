@@ -8,7 +8,8 @@
 //     VLAN filter (VLAN_PORT_IGR_FLTR 0x4e18 bit per port, with VLAN_CTRL
 //     0x4e14 bit 2): a tagged frame only for VLANs the port is a member of.
 //     The port's isolation mask (PORT_ISOLATION 0x50c0 + 4 * port: where its
-//     frames may go) goes into metadata.
+//     frames may go) goes into metadata. A port that is down while what is on
+//     it keeps its link (sys/system.h, ends_down()) takes nothing in.
 //   1 learn: a frame whose (VID, source MAC) the L2 table has on its ingress
 //     port goes on; any other is also copied to the controller, which learns
 //     it into the L2 table. A dynamic entry's flow has the ageing time as
@@ -38,7 +39,8 @@ struct fabric_config {
 
 enum : u8 { TABLE_CLASSIFY = 0, TABLE_LEARN = 1, TABLE_L2 = 2, TABLE_FLOOD = 3 };
 
-std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b,
+// deaf: the ports that are down while what is on them keeps its link, bit n physical port n (sys/system.h)
+std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b, u16 deaf,
 				const fabric_config &cfg = {});
 
 // The flow set, one flow a line, in a stable order.

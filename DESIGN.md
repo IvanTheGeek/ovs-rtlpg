@@ -115,7 +115,8 @@ traced. Registers that need behaviour get a handler:
   L2 table, and any others, kept as real tables. The execute bit clears itself,
   and read-back is filled from the table.
 - **Link and port status**: from the PHY model; an SFP cage's from its module,
-  its SerDes's mode and the speed of the cable's other end.
+  its SerDes's mode and the speed of the cable's other end. The firmware can
+  force the link of a port's MAC down (`0x6344`, and 4 on for each port).
 - **MIB counters** (`STAT_*`): from OVS port and flow stats.
 - **Reset** (`REG_RESET`, chip reset): resets the CPU; flash and the PHY state persist.
 - **Random number** (`RAND_NUM*`), the seconds counter.
@@ -143,7 +144,7 @@ come back if a half-applied update ever shows.
 Built (phase 4, Fabric I):
 | Table | Job | From |
 |---|---|---|
-| 0 classify | accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
+| 0 classify | nothing from a port that is down at its own end alone; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
 | 1 learn | (VID, src MAC) known on this in_port → on; else also a copy to the controller | L2 table |
 | 2 L2 | known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | L2 table, untag mask |
 | 3 flood | the VLAN's members the isolation mask allows: tagged ones and the CPU first, then `pop_vlan` and the untagged ones | VLAN table |
@@ -277,7 +278,11 @@ firmware switches a port off, or sets it to a speed that the peer doesn't have
 (`--link`, else up to 1G, or in an SFP cage what the module has), rtlsim takes it
 down on the bridge (PORT_MOD), so that its peer loses the link, and up again
 later. It leaves a port alone that was down before, a pulled cable. One pulled at
-the bridge's end while the port is off comes back with it.
+the bridge's end while the port is off comes back with it. A port that has no link
+at its own end alone, behind a copper module or by its MAC (`sys/system.cpp`
+`ends_down()`), stays up on the bridge, so that its peer keeps the link, and
+passes nothing, in or out (`OFPPC_NO_RECV`, `OFPPC_NO_FWD`; and a flow in table 0
+drops spanning tree's frames, which OVS would let in all the same).
 
 **Datapath is an option** (`--datapath netdev|system`). The controller doesn't
 depend on it: flows, `learn()`, groups, meters, packet-in/out behave the same.

@@ -139,7 +139,7 @@ of_controller::of_controller(const std::string &path) : m_path(path)
 of_controller::~of_controller()
 {
 	for (unsigned p = 0; p < 10; p++)
-		port_off(p, false);
+		take_link(p, 0);
 	drop();
 	if (m_listen >= 0)
 		close(m_listen);
@@ -339,19 +339,22 @@ void of_controller::port(const u8 *p, bool deleted)
 	if (trace)
 		fprintf(stderr, "OF: port %u (%.16s) %s\n", no, (const char *)p + 16, deleted ? "gone" : up ? "up" : "down");
 	port_info &i = m_ports[no - 1];
-	i.up = !deleted && !(get32(p + 32) & 1);
+	i.there = !deleted;
+	i.config = get32(p + 32);
 	std::copy(p + 8, p + 14, i.mac);
 	if (deleted)
-		i.taken = false;
+		i.ours = 0;
 	if (port_status)
 		port_status(no - 1, !deleted, up && !deleted);
 	port_mod(no - 1);
 }
 
-void of_controller::port_off(unsigned p, bool off)
+void of_controller::take_link(unsigned p, int ends)
 {
+	static constexpr u32 PORT_DOWN = 1 << 0, NO_RECV = 1 << 2, NO_FWD = 1 << 5;	// OFPPC_
+
 	if (p < 10) {
-		m_ports[p].off = off;
+		m_ports[p].want = ends == 2 ? PORT_DOWN : ends == 1 ? NO_RECV | NO_FWD : 0;
 		port_mod(p);
 	}
 }
@@ -361,17 +364,18 @@ void of_controller::port_off(unsigned p, bool off)
 void of_controller::port_mod(unsigned p)
 {
 	port_info &i = m_ports[p];
-	if (m_conn < 0 || !(i.off ? i.up : i.taken))
+	u32 const set = i.want & ~i.config, clear = i.ours & ~i.want;
+	if (m_conn < 0 || !i.there || !(set | clear))
 		return;
-	i.taken = i.off;
-	i.up = !i.off;
+	i.ours = (i.ours | set) & ~clear;
+	i.config = (i.config | set) & ~clear;
 	std::vector<u8> m;
 	put32(m, p + 1);
 	pad(m, 4);
 	m.insert(m.end(), i.mac, i.mac + 6);
 	pad(m, 2);
-	put32(m, i.off);		// config: OFPPC_PORT_DOWN
-	put32(m, 1);			// ... the only bit to change
+	put32(m, set);			// config
+	put32(m, set | clear);		// ... the bits to change
 	put32(m, 0);			// advertise: as it is
 	pad(m, 4);
 	send(OFPT_PORT_MOD, m);
