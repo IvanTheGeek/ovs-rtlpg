@@ -92,6 +92,12 @@ Linux hosts on the ports they name. The consoles share the terminal, each line
 behind its switch's name; `NAME CMD` goes to one switch's CLI, and
 `link a.4 down|up` pulls or replugs a cable, which both firmwares see.
 
+The Open vSwitch is the system's, such as Debian's package `openvswitch-switch`.
+`OVS_PREFIX` names the folder of another one, a newer version or one with a fix:
+
+    ./boot.sh && ./configure --prefix=/opt/ovs && make && sudo make install   # in its source
+    OVS_PREFIX=/opt/ovs tools/rtlswitch.py fw.bin --host 1=192.168.2.1/24
+
 ## As a VM
 
     make vm                 # build/vm/rtlsw.qcow2 (Alpine, ~54 MB)

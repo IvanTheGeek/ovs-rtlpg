@@ -2,6 +2,8 @@
 ovs-vswitchd (userspace datapath, --disable-system), run as root inside a
 network namespace, with database, sockets and logs in one directory. Nothing
 of the system's OVS (/var/run/openvswitch, /etc/openvswitch) is used.
+The programs are those of the system's package, unless OVS_PREFIX names the
+folder of another Open vSwitch, installed there by ./configure --prefix.
 
     o = Ovs(ns, dir); o.start()
     o.bridge("sw0", controller=sock)          # rtlsim --ofp sock (None: later)
@@ -12,7 +14,9 @@ of the system's OVS (/var/run/openvswitch, /etc/openvswitch) is used.
 """
 import os, subprocess, time
 
-SCHEMA = "/usr/share/openvswitch/vswitch.ovsschema"
+PREFIX = os.environ.get("OVS_PREFIX") or "/usr"
+PKGDATA = f"{PREFIX}/share/openvswitch"
+SCHEMA = f"{PKGDATA}/vswitch.ovsschema"
 
 
 def sudo(*cmd, check=True, **kw):
@@ -26,7 +30,9 @@ class Ovs:
     def __init__(self, ns, d):
         self.ns, self.d = ns, d
         self.env = [f"OVS_{k}DIR={d}" for k in ("RUN", "LOG", "DB", "SYSCONF", "PKGDATA")]
-        self.env[-1] = "OVS_PKGDATADIR=/usr/share/openvswitch"
+        self.env[-1] = f"OVS_PKGDATADIR={PKGDATA}"
+        if PREFIX != "/usr":	# ovs-vsctl and the like are found by name, in sudo's own PATH otherwise
+            self.env.append(f"PATH={PREFIX}/bin:{PREFIX}/sbin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
         self.db = f"unix:{d}/db.sock"
 
     def run(self, *cmd, check=True):
@@ -39,11 +45,12 @@ class Ovs:
         return self.run("ovs-ofctl", "-O", "OpenFlow13", *args).stdout
 
     def start(self):
-        subprocess.run(["ovsdb-tool", "create", f"{self.d}/conf.db", SCHEMA], check=True, capture_output=True)
-        self.run("/usr/sbin/ovsdb-server", f"{self.d}/conf.db", f"--remote=punix:{self.d}/db.sock",
+        subprocess.run(["ovsdb-tool" if PREFIX == "/usr" else f"{PREFIX}/bin/ovsdb-tool", "create", f"{self.d}/conf.db",
+                        SCHEMA], check=True, capture_output=True)
+        self.run(f"{PREFIX}/sbin/ovsdb-server", f"{self.d}/conf.db", f"--remote=punix:{self.d}/db.sock",
                  f"--pidfile={self.d}/ovsdb.pid", "--detach", f"--log-file={self.d}/ovsdb.log")
         self.vsctl("--no-wait", "init")
-        self.run("/usr/sbin/ovs-vswitchd", self.db, "--disable-system", f"--pidfile={self.d}/vswitchd.pid",
+        self.run(f"{PREFIX}/sbin/ovs-vswitchd", self.db, "--disable-system", f"--pidfile={self.d}/vswitchd.pid",
                  "--detach", f"--log-file={self.d}/vswitchd.log")
 
     def bridge(self, name, controller):
