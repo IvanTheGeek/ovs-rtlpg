@@ -5,6 +5,7 @@
 # all without mounting anything (mkfs.ext4 -d, mtools), so no privileges.
 #   /src   the ovs-rtlpg tree (read-only)    /rtlpg  RTLPlayground (headers)
 #   /fw    firmware.bin to build in           /out    where rtlsw.qcow2 goes
+#   /ovs   if it is there, Open vSwitch's source, to use instead of the package
 set -eu
 ALPINE=v$(cut -d. -f1,2 /etc/alpine-release)	# the container's own release
 apk add -q build-base linux-headers python3 syslinux mtools dosfstools e2fsprogs sfdisk qemu-img mkinitfs >/dev/null
@@ -22,6 +23,20 @@ printf '%s\n' "https://dl-cdn.alpinelinux.org/alpine/$ALPINE/main" \
 	"https://dl-cdn.alpinelinux.org/alpine/$ALPINE/community" > $R/etc/apk/repositories
 apk add -q --root $R --initdb --no-cache alpine-base openrc busybox-openrc linux-virt openvswitch jq libstdc++ \
 	e2fsprogs >/dev/null
+if [ -d /ovs ]; then	# its programs in the place of the package's, built once for each state of the source
+	sum=$(cd /ovs && find . -name .git -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+	if [ ! -f "/out/ovs-$sum.tar" ]; then
+		apk add -q autoconf automake libtool >/dev/null
+		mkdir /ovs-work && tar -C /ovs --exclude=.git -cf - . | tar -C /ovs-work -xf -
+		if ! (cd /ovs-work && ./boot.sh && ./configure --prefix=/usr --localstatedir=/var --sysconfdir=/etc --disable-ssl \
+			&& make -j"$(nproc)" && make install-strip DESTDIR=/ovs-made) > /ovs.log 2>&1; then
+			tail -15 /ovs.log >&2; echo "build-inside: Open vSwitch from OVS_SRC wasn't built" >&2; exit 1
+		fi
+		rm -f /out/ovs-*.tar
+		tar -C /ovs-made -cf "/out/ovs-$sum.tar" usr/bin usr/sbin usr/share/openvswitch
+	fi
+	tar -C $R -xf "/out/ovs-$sum.tar"
+fi
 cp -a /src/tools/vm/rootfs/. $R/
 install -D -m 755 /work/build-musl/rtlsim $R/usr/bin/rtlsim
 install -D -m 644 /fw/firmware.bin $R/usr/share/rtlsw/firmware.bin
@@ -76,4 +91,5 @@ qemu-img convert -c -O qcow2 $W/disk.raw /out/rtlsw.qcow2
 mkfs.ext4 -q -L RTLSW $W/data.raw 16M
 qemu-img convert -O qcow2 $W/data.raw /out/rtlsw-data.qcow2
 chown "$(stat -c %u:%g /out)" /out/rtlsw.qcow2 /out/rtlsw-data.qcow2	# the caller's, not the container's root
-echo "rtlsw.qcow2: $(du -h /out/rtlsw.qcow2 | cut -f1), root ${ROOT_MB} MiB, kernel $KVER"
+[ ! -d /ovs ] || chown "$(stat -c %u:%g /out)" /out/ovs-*.tar
+echo "rtlsw.qcow2: $(du -h /out/rtlsw.qcow2 | cut -f1), root ${ROOT_MB} MiB, kernel $KVER, $(chroot $R /usr/sbin/ovs-vswitchd --version | head -1)"

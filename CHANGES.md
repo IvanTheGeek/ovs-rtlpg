@@ -54,6 +54,7 @@ none does, the fault is likely in this branch.
 | Options that can't be right are refused: `--flash-size 0`, `--link x=1g`, `--ageing 70000`, `--early-reset-hang` without `--switch-init`; an image larger than the flash is named | `options-say-so` | |
 | `rtlswitch.py --topo`: a board's module is found for every switch, and a name that is too long is refused | `topo-modules-and-names` | |
 | `rtlswitch.py`: every pulled cable is out for the firmware, where on a busy machine Open vSwitch could miss one for good. Its namespace has an address now, `lo`'s, and then it doesn't | `pulled-cable` | |
+| `OVS_PREFIX` has `rtlswitch.py` and the tests start another Open vSwitch than the installed one, and `OVS_SRC` builds the switch VM with one: a newer version, or [ours](https://github.com/IvanTheGeek/ovs/tree/main-itg), which has fixes for the faults that we found in it | `other-ovs` | |
 | `tools/mcprobe.py` runs on rtlsim again | `mcprobe-prompt` | |
 | The switch VM is built on Alpine 3.24 | `vm-alpine` | |
 | The switch VM's build doesn't fail at random on a Docker host with ZFS | `vm-root-size` | |

@@ -27,6 +27,9 @@ container (Docker) and needs no root.
   across boots. rtlsim writes flash changes back within 50 ms, so even a
   killed VM keeps them. `rtlsw.conf` and `firmware.bin` on that disk work as
   the `-fw_cfg` ones do.
+- **Open vSwitch** is Alpine's package. `OVS_SRC=DIR make vm` builds it from the
+  source in `DIR` instead, a clean tree, which takes a minute or two the first
+  time. Either way it is the VM's kernel that forwards the frames.
 - **The switch's address** is the firmware's (192.168.10.247 unless its config
   says otherwise), reachable through any front port, as on silicon.
 
