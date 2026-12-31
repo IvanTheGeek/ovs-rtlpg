@@ -464,11 +464,11 @@ turn STP or loop detection on before cabling one.
 - **Register traces:** run a CLI script on the sim and on silicon (`REGDBG`) and
   diff the traces.
 - **Behaviour**, in rtlpg-tests: VLAN tagged/untagged/PVID/leaks; L2 learn and
-  ageing; isolation; two switches cabled, and three in a row with STP; LAG
-  between two sims and against Linux bonding; IGMP snooping; loop detection;
-  rate limits and storm control; port mirroring; web UI and API; firmware
-  update, and power cuts in the flash model; loader XMODEM. Not yet: STP rings
-  of 3 with link pulls; LLDP neighbours.
+  ageing; isolation; two switches cabled, and three with STP, in a row and in
+  a ring whose cables are pulled; LAG between two sims and against Linux
+  bonding; IGMP snooping; loop detection; rate limits and storm control; port
+  mirroring; web UI and API; firmware update, and power cuts in the flash
+  model; loader XMODEM. Not yet: STP with four switches; LLDP neighbours.
 - **Hybrid:** add a physical NIC to a sim bridge and cable it to a bench switch.
   Run the same tests sim ↔ silicon. This is the calibration loop for the
   register semantics.
@@ -486,7 +486,7 @@ turn STP or loop detection on before cabling one.
 5. **Fabric II:** STP states, traps, IGMP, loop detection, LAG, rate limits and
    storm control, port mirroring. Of the counters, a port's frames and bytes.
 6. **Networks:** the topology runner is there, with tests of two switches and
-   of three in a row; hybrid with the bench isn't.
+   of three, in a row and in a ring; hybrid with the bench isn't.
 
 ## Decisions
 - **Language:** C++20 for rtlsim (the MAME core is C++). Debian ships no
