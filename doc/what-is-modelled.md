@@ -57,6 +57,7 @@ logged ("unmodelled").
 | ... and it is down at its own end alone behind a module for copper, which has a PHY of its own and which rtlsim knows by its RJ45 connector, or with its MAC's link forced down (`0x6344`, and 4 on for each port): what is on it keeps its link then, and nothing passes | measured, RTL8372, with a 10G copper module and with a DAC (`ends_down()`) | A link forced up; whether a copper module follows the speed of the cable's other end, as some do |
 | SFP cages: the pins, a module's EEPROM and readings | from the firmware | Writes to a module |
 | The RTL8238B, a PoE controller: takes its firmware image | what the firmware expects of it (`src/sys/rtl8238b.h`) | Everything about power |
+| An RTL8224, a second chip that has four of the copper ports on every board with an RTL8373 | not modelled: these ports work like the switch chip's own | Its way to the switch chip, SerDes 0: the four ports have their link whatever that is set to (`0x7b20`), also when it is off. Its reset pin, at which it forgets its settings |
 
 ## Settings that have no effect here
 
