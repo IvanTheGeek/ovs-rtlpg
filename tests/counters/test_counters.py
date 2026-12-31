@@ -13,7 +13,10 @@ The image reads a few of the counters again and again, as a firmware does
   before rtlsim came, with a port that is made anew starting over, and with
   what passed while the connection was gone. The test stands in for Open
   vSwitch;
-- a chip reset clears them; the image makes one when it is sent a character;
+- what comes to a port whose MAC the firmware forces down doesn't count, though
+  Open vSwitch does count it; to the frame, both when that starts and ends;
+- a chip reset clears them. The image does that, and the other, when it is sent
+  a character;
 - only a PHY in the chip counts: four on an RTL8372, eight on an RTL8373;
 - under --control nothing counts but what stat set says.
 """
@@ -28,6 +31,7 @@ BOARD = os.path.join(BOARDS, "swgt024_v2_0_unmanaged.json")
 P, CAGE = 4, 8				# physical: a copper port, an SFP cage's
 # as RTLPlayground's web page has them: octets in and out, the flexible sets, queue 0, good out and in, errors, the PHY's
 OCTETS_IN, OCTETS_OUT, QUEUE_0, GOOD_OUT, GOOD_IN, ERRORS, PHY_OUT, PHY_IN = 0, 1, 45, 46, 47, 48, 49, 50
+FORCE = 0x6344 + 4 * P			# the port's MAC: 0x195 forces its link down, 0x194 doesn't
 READ = [(p, c) for p in (P, CAGE, 0, 3) for c in (OCTETS_IN, OCTETS_OUT, 29, 30, 31, 32, QUEUE_0, GOOD_OUT, GOOD_IN, ERRORS, PHY_OUT, PHY_IN)]
 SWITCH = {0x4e1c: 0x001001, 0x4e20: 0x001001, 0x4e24: 0x001001, 0x4e28: 0x001001, 0x4e2c: 0x001001,	# PVID 1
           0x5cb8: 1 << 25 | 0x1f8 << 10 | 0x3f8, 0x5cac: 1 << 16 | 3 << 8 | 3,			# VLAN 1 on every port
@@ -67,8 +71,10 @@ def image(path, first=b""):
         send += b"\x90\x01\x04\x74" + bytes((n,)) + b"\xf0"		# at 0x0104 in its RAM, the descriptor's length
         send += mov((0xb3, 0x00), (0xb4, 0x01), (0xb5, at & 0xff), (0xb6, at >> 8), (0xb7, (n + 15) // 8)) + write(0x7850, 1)
         at += (n + 15) // 8 * 8
-    reset = write(0x0024, 1) + b"\x80\xfe"		# and sjmp to itself, until it comes
-    loop = bytes((0x30, 0x98, len(reset))) + reset		# jnb RI, over it
+    told = {b"r": write(0x0024, 1) + b"\x80\xfe",		# a chip reset, and sjmp to itself, until it comes
+            b"d": write(FORCE, 0x195), b"f": write(FORCE, 0x194)}
+    does = b"\xe5\x99\xc2\x98" + b"".join(b"\xb4" + c + bytes((len(do),)) + do for c, do in told.items())	# mov A,SBUF; clr RI; cjne A,#c, over it
+    loop = bytes((0x30, 0x98, len(does))) + does		# jnb RI, over all that
     loop += b"".join(stat_get(*r) + show(0x0f64) + show(0x0f68) for r in READ) + bytes.fromhex("7a03 7b00 7c00 dcfe dbfa daf6")	# and 20 ms
     main = mov((0x98, 0x50)) + b"".join(write(*r) for r in SWITCH.items()) + send	# SCON: the UART receives
     with open(path, "wb") as f:
@@ -201,9 +207,22 @@ def switch(rtlsim, path, sock):
         got = c.read(ovs.again(), ovs.run)
         wrong = differ(got, expected(P, True, 17, 728 + 1040, 8, 728 + 64))
         check(not wrong, f"the switch connects anew: what passed meanwhile counts, too {wrong or ''}")
-        c.p.stdin.write(b"x")
+        ovs.ports[P] = (18, 1800, 1, 60)
+        c.p.stdin.write(b"d")
+        got = [c.read(ovs.again(2), ovs.run)]
+        ovs.ports[P] = (118, 11800, 1, 60)
+        got.append(c.read(ovs.again(), ovs.run))
+        ovs.ports[P] = (1018, 101800, 1, 60)
+        c.p.stdin.write(b"f")
+        got.append(c.read(ovs.again(2), ovs.run))
+        ovs.ports[P] = (1019, 101900, 3, 260)
+        got.append(c.read(ovs.again(), ovs.run))
+        down, up = expected(P, True, 23, 728 + 1040 + 624, 8, 728 + 64), expected(P, True, 24, 728 + 1040 + 624 + 104, 10, 728 + 64 + 208)
+        wrong = [differ(g, want) for g, want in zip(got, (down, down, down, up))]
+        check(not any(wrong), f"the MAC's link forced down: what came before counts, what comes then doesn't, and with it free it counts on {wrong}")
+        c.p.stdin.write(b"r")
         got = c.read(ovs.again(2), ovs.run)
-        ovs.ports[P] = (15, 1500, 5, 460)
+        ovs.ports[P] = (1022, 102200, 7, 660)
         got = got, c.read(ovs.again(), ovs.run)
         wrong = differ(got[0], {**expected(P, True, 0, 0, 0, 0), **expected(CAGE, False, 0, 0, 0, 0)}) | differ(got[1], expected(P, True, 3, 312, 4, 416))
         check(not wrong, f"a chip reset clears them, and they count on from 0 {wrong or ''}")

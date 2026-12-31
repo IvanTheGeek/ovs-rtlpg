@@ -19,7 +19,9 @@ whole thing behaves as a real managed switch with an IP. See
   frames were multicast or how long they were (`src/sys/tables.h`). A port that
   the firmware switches off has no link, and neither has what is on it. The port
   of an SFP cage has one only with a module in the cage that the firmware has set
-  the port up for, and at the speed that the cable's other end has.
+  the port up for, and at the speed that the cable's other end has. What is behind
+  a copper module keeps its link when the port loses it, and so does what is on a
+  port whose MAC the firmware forces down.
 - The CPU-port NIC, the I2C master and SFP modules, and (on PoE boards) an
   RTL8238B PoE-controller stub.
 - The fabric: a compiler from the chip's register state to an OpenFlow flow
@@ -135,19 +137,21 @@ the firmware's BPDUs have a port's number.
 where the source omits it. The built-in default is the SWTG024AS
 (`boards/swgt024_v2_0_unmanaged.json`).
 
-`--sfp SLOT=EEPROM.bin` inserts a module in cage 1 or 2: its detect pin goes
-low and its EEPROM (SFF-8472 A0h, plus A2h diagnostics if the file is 512
-bytes) answers on the cage's I2C bus. `tools/mksfp.py` writes one
-(`--speed 10g|2g5|1g|100m`, `--vendor`, `--model`); give the cage's port a cable
-too (`--link 8=up` for slot 1). It has its link once the firmware has read the
-module and set the chip's SerDes for that port to the module's speed (register
-0x7b20), some time after the prompt. With an empty cage it never has one, nor
-with a firmware that leaves the SerDes off, as both are out of reset, or sets it
-to another speed than the cable's other end has; and then what is there has none
-either. The other end has the speed that the module is made for, unless `--link`
-gives it another: with `--link 8=1g` and a 10G module there is a link once the
-firmware is told to set the port to 1G. Two simulated switches don't tell each
-other what they are set to, so each needs that option then.
+`--sfp SLOT=EEPROM.bin` inserts a module in cage 1 or 2: its detect pin goes low
+and its EEPROM (SFF-8472 A0h, plus A2h diagnostics if the file is 512 bytes)
+answers on the cage's I2C bus. `tools/mksfp.py` writes one
+(`--speed 10g|2g5|1g|100m`, `--vendor`, `--model`, and `--copper` for one with a
+PHY and an RJ45 socket); give the cage's port a cable too (`--link 8=up` for
+slot 1). It has its link once the firmware has read the module and set the
+chip's SerDes for that port to the module's speed (register 0x7b20), some time
+after the prompt. With an empty cage it never has one, nor with a firmware that
+leaves the SerDes off, as both are out of reset, or sets it to another speed
+than the cable's other end has; and then what is there has none either. The
+other end has the speed that the module is made for, unless `--link` gives it
+another: with `--link 8=1g` and a 10G module there is a link once the firmware
+is told to set the port to 1G. Two simulated switches don't tell each other what
+they are set to, so each needs that option then. With a copper module the port
+links at the module's speed, whatever `--link` says.
 
 ## Options
 
@@ -294,7 +298,8 @@ for what they need, not for a time that should be enough.
   the port on the OpenFlow switch; reads what the PHY says of the link;
   sets the speed and duplex that a port offers to the other end; and does the
   same with an SFP cage's module and SerDes, and each speed that these and the
-  cable's other end can have.
+  cable's other end can have. It takes a port down at its own end alone, too, by
+  a copper module or by its MAC.
 - **`tests/chip`** asks the chip as a firmware would, without one: the VLAN and
   address tables, which addresses go with a port's link, the flash's commands,
   its random number, where the CPU's frames go, and what a chip reset leaves

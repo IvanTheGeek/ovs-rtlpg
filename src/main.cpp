@@ -513,10 +513,11 @@ int main(int argc, char **argv)
 			fprintf(stderr, "rtlsim: port %u is SFP cage %u's, whose module is made for another speed than --link has: no link unless the firmware sets the port to that one\n", c.phys, c.slot);
 	}
 	// A port that the firmware switches off is down for its peer, too, and so is
-	// one that it sets to a speed that the peer doesn't have.
+	// one that it sets to a speed that the peer doesn't have. Not so with a copper
+	// module in an SFP cage, or a link that the MAC forces down (ends_down()).
 	sys.phy_switched = [&](unsigned p) {
 		if (ofp && int(p) != nic_port)
-			ofp->port_off(p, sys.phy_down(p));
+			ofp->take_link(p, sys.ends_down(p));
 		peers();
 	};
 	if (ofp) {
@@ -641,7 +642,7 @@ int main(int argc, char **argv)
 	if (cov_file && !cov_bits.dump(cov_file))
 		fprintf(stderr, "rtlsim: cannot write %s\n", cov_file);
 	if (print_flows)
-		printf("\n--- flows\n%s", flows_text(compile_flows(sys.core(), sys.tables(), sys.board_info(), sys.links(), fcfg)).c_str());
+		printf("\n--- flows\n%s", flows_text(compile_flows(sys.core(), sys.tables(), sys.board_info(), sys.links(), sys.deaf(), fcfg)).c_str());
 	sys.flash().sync();
 	fflush(stdout);
 	// bank findings win over the ordinary ends (halted, cycles spent, input

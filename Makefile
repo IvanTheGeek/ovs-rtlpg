@@ -94,6 +94,7 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	python3 tests/mirror/test_mirror.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/phy/test_sfp_link.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/phy/test_sfp_speed.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/phy/test_one_end.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/topo/test_cages.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/chip/test_restart.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/ofp/test_ofp_restart.py --rtlsim $(BUILD)/rtlsim

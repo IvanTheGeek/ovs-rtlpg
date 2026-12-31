@@ -14,8 +14,9 @@
 //     learned (sys/rma.h), which a bit of metadata says; and a port that isn't
 //     forwarding (MSTP_STATES 0x5310) takes in BPDUs only, and IGMP while the
 //     chip is to trap that, but while it is learning, all goes on in that same
-//     way. A port in a trunk
-//     group (sys/trunk.h) has the group in metadata, too, and may not send to it.
+//     way. A port that is down while what is on it keeps its link (sys/system.h,
+//     ends_down()) takes nothing in. A port in a trunk group (sys/trunk.h) has the
+//     group in metadata, too, and may not send to it.
 //   1 learn: a frame whose (VID, source MAC) the L2 table has on its ingress
 //     port goes on; any other is also copied to the controller, which learns
 //     it into the L2 table. A dynamic entry's flow has the ageing time as
@@ -67,7 +68,8 @@ enum : u8 {
 };
 
 // links: the ports that have one, bit n physical port n
-std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b, u16 links,
+// deaf: ... and those that are down while what is on them keeps its link (sys/system.h)
+std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b, u16 links, u16 deaf,
 				const fabric_config &cfg = {});
 
 // The flow set, its meters first, one a line, in a stable order.

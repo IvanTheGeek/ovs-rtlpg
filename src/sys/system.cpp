@@ -25,6 +25,10 @@ static constexpr u16 SDS_MODES = 0x7b20;
 static constexpr u32 SDS_START = 0x00000bff;	// out of reset: both are off
 static constexpr u32 SDS_MODE = 0x1f;		// a mode's bits, and the one that is off
 static constexpr unsigned sds_shift(unsigned phys_port) { return phys_port == 8 ? 5 : 0; }
+// A front port's register with which the MAC's link is forced, 4 on for each:
+// bit 0 forces it, bit 1 is whether it is up
+static constexpr u16 MAC_FORCE = 0x6344;
+static constexpr bool forces_down(u32 v) { return (v & 3) == 1; }
 
 rtl837x_system::rtl837x_system(std::unique_ptr<flash_controller> flash, const board &b)
 	: m_cpu(125000000), m_flash(std::move(flash)), m_board(b),
@@ -34,6 +38,8 @@ rtl837x_system::rtl837x_system(std::unique_ptr<flash_controller> flash, const bo
 	seed_chip();
 	model_links();
 	model_cages();
+	for (unsigned p = 0; p < 9; p++)	// not the CPU port's, whose link the firmware forces up
+		m_core.on_write(MAC_FORCE + 4 * p, [this, p](u32 v) { return force_mac(p, v); });
 	model_gpio();
 	model_pse();
 	model_code_ram_load();
@@ -189,11 +195,12 @@ void rtl837x_system::negotiate(u8 p)
 // concerns. A link that is there before and after it was gone in between.
 void rtl837x_system::relink(unsigned p, const std::function<void()> &change)
 {
-	bool const was = link(p) != LINK_DOWN, was_down = phy_down(p);
+	bool const was = link(p) != LINK_DOWN;
+	int const down = ends_down(p);
 	change();
 	if (was || link(p) != LINK_DOWN)
 		link_changed(p, was);
-	if (phy_switched && phy_down(p) != was_down)
+	if (phy_switched && ends_down(p) != down)
 		phy_switched(p);
 }
 
@@ -370,10 +377,36 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 
 int rtl837x_system::link(unsigned p) const
 {
-	if (p >= 10 || m_link[p] == LINK_DOWN)
+	if (p >= 10 || m_link[p] == LINK_DOWN || ends_down(p))
 		return LINK_DOWN;
-	u8 const both = offered(p) & other_end(p);
-	return both ? OFFERS[std::bit_width(both) - 1].speed : LINK_DOWN;
+	return OFFERS[std::bit_width(unsigned(offered(p) & other_end(p))) - 1].speed;
+}
+
+// On an RTL8372 with a computer behind a copper module, SFP-10G-T, the port ran
+// at 10G while the computer had 2.5G. With the SerDes off the port lost its link
+// and the computer kept its own. With the MAC's link forced down for one of two
+// cages with a DAC between them, the other noticed nothing, and it was back at
+// once without the force. Forced up isn't modelled.
+int rtl837x_system::ends_down(unsigned p) const
+{
+	if (!(offered(p) & other_end(p)))
+		return m_rj45 >> p & 1 ? 1 : 2;
+	return forces_down(m_core.reg(MAC_FORCE + 4 * p));
+}
+
+u16 rtl837x_system::deaf() const
+{
+	u16 v = 0;
+	for (unsigned p = 0; p < 9; p++)
+		v |= u16(ends_down(p) == 1) << p;
+	return v;
+}
+
+u32 rtl837x_system::force_mac(unsigned p, u32 v)
+{
+	if (forces_down(v) != forces_down(m_core.reg(MAC_FORCE + 4 * p)))
+		relink(p, [&] { m_core.set_reg(MAC_FORCE + 4 * p, v); });
+	return v;
 }
 
 void rtl837x_system::link_changed(unsigned phys_port, bool was)
@@ -447,9 +480,7 @@ static u8 made_for(u8 rate)
 // 2.5G or to 10G. With one off, or one at 1G and the other at 10G, neither had.
 // With one at 2.5G and the other at 10G that one had none, and the one at 10G
 // took it for a link, for a second or for a minute, over which nothing came in:
-// here it has none. (With an SFP module for copper only the switch's side went:
-// such a module has a PHY of its own, by which the cable's other end keeps its
-// link. Here it loses it.)
+// here it has none.
 u8 rtl837x_system::offered(unsigned p) const
 {
 	if (m_cages >> p & 1)
@@ -496,8 +527,13 @@ bool rtl837x_system::set_sfp(unsigned slot, const std::vector<u8> &eeprom)
 	m_i2c.attach(c.i2c_bus, 0x50, a0);
 	m_i2c.attach(c.i2c_bus, 0x51, a2);
 	set_gpio(c.detect_gpio, !in);
-	if (u8 const is = in ? made_for(a0[12]) : 0; m_module[c.phys] != is)
-		relink(c.phys, [&] { m_module[c.phys] = is; });
+	u8 const is = in ? made_for(a0[12]) : 0;
+	bool const rj45 = in && a0[2] == 0x22;		// its connector (SFF-8472, SFF-8024)
+	if (m_module[c.phys] != is || (m_rj45 >> c.phys & 1) != rj45)
+		relink(c.phys, [&] {
+			m_module[c.phys] = is;
+			m_rj45 = u16((m_rj45 & ~(1u << c.phys)) | unsigned(rj45) << c.phys);
+		});
 	model_los();
 	return true;
 }
@@ -709,6 +745,8 @@ void rtl837x_system::chip_reset()
 	bool const app = m_cpu.code_loaded;	// software loaded the code running: the application
 	resets++;
 	cage_modes(SDS_START);
+	for (unsigned p = 0; p < 9; p++)
+		force_mac(p, 0);
 	m_core.restart();
 	m_tables.restart();
 	m_tables.clear_counters();

@@ -19,6 +19,7 @@ enum : u8 {
 	OFPT_METER_MOD = 29,
 };
 enum : u32 { OFPP_CONTROLLER = 0xfffffffd, OFPP_ANY = 0xffffffff, OFP_NO_BUFFER = 0xffffffff };
+enum : u32 { OFPPC_PORT_DOWN = 1 << 0, OFPPC_NO_RECV = 1 << 2, OFPPC_NO_FWD = 1 << 5 };
 enum : u16 { OFPMP_PORT_STATS = 4, OFPMP_PORT_DESC = 13, OFPCML_NO_BUFFER = 0xffff };
 enum : u16 { OFPP_IN_PORT = 0xfff8 };		// as Open vSwitch's own actions have it
 static constexpr u8 OFP_VERSION = 4;
@@ -51,6 +52,7 @@ enum : u32 { OFPM_ALL = 0xffffffff };
 enum : u32 { ONF_ID = 0x4f4e4600, ONFT_BUNDLE_CONTROL = 2300, ONFT_BUNDLE_ADD_MESSAGE = 2301 };
 enum : u16 { OFPBCT_OPEN_REQUEST = 0, OFPBCT_COMMIT_REQUEST = 4 };
 enum : u16 { OFPBF_ATOMIC = 1, OFPBF_ORDERED = 2 };
+static constexpr u32 COUNTS_XID = 0xfffff000;	// a request for the ports' counts has this, and see ask_counts()
 static constexpr u32 BUNDLE_XID = 0xffffffff;	// what opens and commits one has this, and so an error about it
 
 static void put_bundle(std::vector<u8> &m, u32 kind, u16 type)
@@ -251,7 +253,7 @@ of_controller::of_controller(const std::string &path) : m_path(path)
 of_controller::~of_controller()
 {
 	for (unsigned p = 0; p < 10; p++)
-		port_off(p, false);
+		take_link(p, 0);
 	drop();
 	if (m_listen >= 0)
 		close(m_listen);
@@ -336,15 +338,20 @@ void of_controller::start()
 	send(OFPT_BARRIER_REQUEST, {});
 }
 
+// The request's number has the ports that have let nothing in since the last
+// one: what came to them isn't the chip's to count, but Open vSwitch does.
 void of_controller::ask_counts()
 {
+	u32 shut = 0;
+	for (unsigned p = 0; p < 10; p++)
+		shut |= u32((m_ports[p].want & OFPPC_NO_RECV) != 0) << p;
 	std::vector<u8> m;
 	put16(m, OFPMP_PORT_STATS);
 	put16(m, 0);
 	pad(m, 4);
 	put32(m, OFPP_ANY);
 	pad(m, 4);
-	send(OFPT_MULTIPART_REQUEST, m);
+	send(OFPT_MULTIPART_REQUEST, m, COUNTS_XID | shut);
 	m_counts_asked = true;
 }
 
@@ -546,19 +553,23 @@ void of_controller::port(const u8 *p, bool deleted)
 	if (trace)
 		fprintf(stderr, "OF: port %u (%.16s) %s\n", no, (const char *)p + 16, deleted ? "gone" : up ? "up" : "down");
 	port_info &i = m_ports[no - 1];
-	i.up = !deleted && !(get32(p + 32) & 1);
+	i.there = !deleted;
+	i.config = get32(p + 32);
 	std::copy(p + 8, p + 14, i.mac);
 	if (deleted)
-		i.taken = false;
+		i.ours = 0;
 	if (port_status)
 		port_status(no - 1, !deleted, up && !deleted);
 	port_mod(no - 1);
 }
 
-void of_controller::port_off(unsigned p, bool off)
+void of_controller::take_link(unsigned p, int ends)
 {
 	if (p < 10) {
-		m_ports[p].off = off;
+		u32 const want = ends == 2 ? OFPPC_PORT_DOWN : ends == 1 ? OFPPC_NO_RECV | OFPPC_NO_FWD : 0;
+		if ((m_ports[p].want ^ want) & OFPPC_NO_RECV)
+			ask_counts();		// for what came until now
+		m_ports[p].want = want;
 		port_mod(p);
 	}
 }
@@ -568,17 +579,18 @@ void of_controller::port_off(unsigned p, bool off)
 void of_controller::port_mod(unsigned p)
 {
 	port_info &i = m_ports[p];
-	if (m_conn < 0 || !(i.off ? i.up : i.taken))
+	u32 const set = i.want & ~i.config, clear = i.ours & ~i.want;
+	if (m_conn < 0 || !i.there || !(set | clear))
 		return;
-	i.taken = i.off;
-	i.up = !i.off;
+	i.ours = (i.ours | set) & ~clear;
+	i.config = (i.config | set) & ~clear;
 	std::vector<u8> m;
 	put32(m, p + 1);
 	pad(m, 4);
 	m.insert(m.end(), i.mac, i.mac + 6);
 	pad(m, 2);
-	put32(m, i.off);		// config: OFPPC_PORT_DOWN
-	put32(m, 1);			// ... the only bit to change
+	put32(m, set);			// config
+	put32(m, set | clear);		// ... the bits to change
 	put32(m, 0);			// advertise: as it is
 	pad(m, 4);
 	send(OFPT_PORT_MOD, m);
@@ -618,7 +630,7 @@ void of_controller::handle(u8 type, u32 xid, const u8 *b, size_t len)
 			// a port, then packets in and out, and bytes in and out
 			for (size_t o = 8; o + OFP_PORT_STATS_LEN <= len; o += OFP_PORT_STATS_LEN)
 				if (u32 const no = get32(b + o); no >= 1 && no <= 10 && port_counts)
-					port_counts(no - 1, {{get64(b + o + 8), get64(b + o + 16)}, {get64(b + o + 24), get64(b + o + 32)}});
+					port_counts(no - 1, {{get64(b + o + 8), get64(b + o + 16)}, {get64(b + o + 24), get64(b + o + 32)}}, xid >> (no - 1) & 1);
 			if (!(get16(b + 2) & 1)) {		// the last part of the reply
 				m_counts_asked = false;
 				m_counts_next = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);

@@ -33,6 +33,7 @@ SWITCH = {0x4e1c: 0x001001, 0x4e20: 0x001001, 0x4e24: 0x001001, 0x4e28: 0x001001
 CAGES_ON = 0x7b20, 0x35a		# the cages' SerDes, set for 10G modules
 BROADCAST = b"\xff" * 6 + b"\x02\0\0\0\0\x01" + b"\x88\xb5" + bytes(46)
 HALT = b"\x80\xfe"			# sjmp to itself, which ends rtlsim
+DEAF = 1 << 2 | 1 << 5			# OFPPC_NO_RECV and OFPPC_NO_FWD: the port has its link, and passes nothing
 PATIENCE = 60				# seconds, for what takes far less on any machine
 failures = 0
 
@@ -106,10 +107,10 @@ class Ovs:
 
     def desc(self, p):
         """struct ofp_port: down is OFPPC_PORT_DOWN, and OFPPS_LINK_DOWN with it"""
-        return struct.pack("!I4x6s2x16sII24x", p + 1, self.MAC + bytes((p,)), b"port", self.down[p], self.down[p])
+        return struct.pack("!I4x6s2x16sII24x", p + 1, self.MAC + bytes((p,)), b"port", self.down[p], self.down[p] & 1)
 
     def sync(self):
-        """Answer rtlsim until it has nothing more to say. Returns what it did to the ports: [(port, down)]"""
+        """Answer rtlsim until it has nothing more to say. Returns what it did to the ports: [(port, down)], where down can be "deaf", too"""
         for _ in range(3):		# it asks which ports there are, then does something to one, and is told that it is done
             self.send(2)		# ECHO_REQUEST: the reply comes after all that it does for what it was sent before
             self.take()
@@ -134,11 +135,12 @@ class Ovs:
                 self.send(19, struct.pack("!HH4x", 13, 0) + b"".join(map(self.desc, self.down)), xid)
             elif kind == 16:	# PORT_MOD
                 no, mac, config, mask = struct.unpack_from("!I4x6s2xII", body)
-                if mac != self.MAC + bytes((no - 1,)) or mask != 1:
+                if mac != self.MAC + bytes((no - 1,)) or mask & ~(1 | DEAF) or config & ~mask:
                     self.asked.append((no - 1, "OVS would refuse this"))
                     continue
-                self.asked.append((no - 1, bool(config & 1)))
-                self.set(no - 1, bool(config & 1))
+                now = self.down[no - 1] & ~mask | config
+                self.asked.append((no - 1, {0: False, 1: True, DEAF: "deaf"}.get(now, f"config {now:#x}")))
+                self.set(no - 1, now)
 
     def set(self, p, down, gone=False):
         self.down[p] = down
@@ -247,12 +249,14 @@ def main():
             check(got == want, f"--ofp, {what} {got}")
 
         write_image(image, code(power(OFF, P)), HALT)		# off before the switch connects; a character ends rtlsim
-        for gone, want, what in ((False, [*took[:1] * 2, *took[1:]], "down again when somebody brings it up, and up when rtlsim ends"),
-                                 (True, [*took[:1], [], []], "and then removed: left alone")):
+        for then, want, what in (([(False, False)], [*took[:1] * 2, *took[1:]], "down again when somebody brings it up, and up when rtlsim ends"),
+                                 ([(True, True)], [*took[:1], [], []], "and then removed: left alone"),
+                                 ([(True, True), (True, False)], [*took[:1], [], []], "removed, and there again, taken down by somebody else: left alone")):
             with firmware(a.rtlsim, image, "--ofp", sock) as (p, _):
                 ovs = Ovs(sock)
                 got = [ovs.sync()]
-                ovs.set(P, gone, gone)
+                for down, gone in then:
+                    ovs.set(P, down, gone)
                 got.append(ovs.sync())
                 p.stdin.write(b"x")
                 end = p.wait(PATIENCE), os.path.exists(sock)

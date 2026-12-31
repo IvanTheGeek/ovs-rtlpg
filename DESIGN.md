@@ -119,15 +119,17 @@ traced. Registers that need behaviour get a handler:
   L2 table, and any others, kept as real tables. The execute bit clears itself,
   and read-back is filled from the table.
 - **Link and port status**: from the PHY model; an SFP cage's from its module,
-  its SerDes's mode and the speed of the cable's other end.
+  its SerDes's mode and the speed of the cable's other end. The firmware can
+  force the link of a port's MAC down (`0x6344`, and 4 on for each port).
 - **MIB counters** (`STAT_*`): a port's frames and bytes, from OVS's port
   stats, which rtlsim asks for four times a second, or from the wire with
   `--nic`. OVS doesn't say which frames were unicast, multicast or broadcast,
   nor their sizes: those counters read 0, and so do the errors and drops.
   What comes over a veth isn't always as on a cable: a short frame has no
   padding, so that it counts for fewer bytes, and what a host with TSO on
-  hands over in one piece, up to 64 KB, is one frame. A chip reset clears
-  the counters.
+  hands over in one piece, up to 64 KB, is one frame. What comes to a port
+  without a link of its own (below) doesn't count, though OVS has it. A chip
+  reset clears the counters.
 - **Reset** (`REG_RESET`, chip reset): resets the CPU, and puts the registers
   and the tables back to their start, as at power-on; flash, xdata and the PHY
   state persist.
@@ -169,7 +171,7 @@ still, until OVS gave up after 10 s.
 Built:
 | Table | Job | From |
 |---|---|---|
-| 0 classify | BPDUs, LACP and LLDP as the chip is told (`src/sys/rma.h`): a trapped one → the CPU alone, as it came in, a dropped one nowhere, and both on to table 2 for their source to be learned; a port that isn't forwarding takes in BPDUs only, and trapped IGMP; while it is learning, every frame goes on to table 2 for its source to be learned; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RMA*_CONF`, `MSTP_STATES`, `IGMP_PORT_CFG`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
+| 0 classify | nothing from a port that is down at its own end alone; BPDUs, LACP and LLDP as the chip is told (`src/sys/rma.h`): a trapped one → the CPU alone, as it came in, a dropped one nowhere, and both on to table 2 for their source to be learned; a port that isn't forwarding takes in BPDUs only, and trapped IGMP; while it is learning, every frame goes on to table 2 for its source to be learned; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RMA*_CONF`, `MSTP_STATES`, `IGMP_PORT_CFG`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
 | 1 learn | (VID, src MAC) known on this in_port → on; else also a copy to the controller | L2 table |
 | 2 L2 | what table 0 trapped or dropped ends here, and what came in on a learning port; trapped IGMP → the CPU alone, as the frame came in; known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, L2 table, untag mask |
 | 3 flood | the VLAN's members the isolation mask allows: tagged ones and the CPU first, then `pop_vlan` and the untagged ones | VLAN table |
@@ -356,7 +358,11 @@ firmware switches a port off, or sets it to a speed that the peer doesn't have
 (`--link`, else up to 1G, or in an SFP cage what the module has), rtlsim takes it
 down on the bridge (PORT_MOD), so that its peer loses the link, and up again
 later. It leaves a port alone that was down before, a pulled cable. One pulled at
-the bridge's end while the port is off comes back with it.
+the bridge's end while the port is off comes back with it. A port that has no link
+at its own end alone, behind a copper module or by its MAC (`sys/system.cpp`
+`ends_down()`), stays up on the bridge, so that its peer keeps the link, and
+passes nothing, in or out (`OFPPC_NO_RECV`, `OFPPC_NO_FWD`; and a flow in table 0
+drops spanning tree's frames, which OVS would let in all the same).
 
 **Datapath:** whoever makes the bridge chooses it; the controller doesn't
 depend on it: flows, groups, meters, packet-in/out behave the same.

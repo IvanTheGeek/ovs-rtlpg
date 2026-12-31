@@ -68,11 +68,11 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 					fl.vlan_vid & 0xfff, port);
 		}
 	};
-	m_of.port_counts = [this](unsigned p, const of_controller::port_count &c) {
+	m_of.port_counts = [this](unsigned p, const of_controller::port_count &c, bool shut) {
 		for (int out = 0; out < 2; out++) {
 			auto const &last = m_counts[p];
-			if (!(m_counted >> p & 1))
-				continue;		// what the switch had before rtlsim came isn't the chip's
+			if (!(m_counted >> p & 1) || (shut && !out))
+				continue;		// what the switch had before rtlsim came isn't the chip's, nor what came to a port that is down
 			bool const anew = c.frames[out] < last.frames[out];	// the port was made anew
 			m_sys.tables().passed(p, out, c.frames[out] - (anew ? 0 : last.frames[out]), c.bytes[out] - (anew ? 0 : last.bytes[out]));
 		}
@@ -115,6 +115,7 @@ std::vector<u32> fabric::inputs() const
 		for (unsigned k = 0; k < i.n; k++)
 			v.push_back(m_sys.core().reg(u16(i.reg + k * i.step)));
 	v.push_back(m_sys.links());
+	v.push_back(m_sys.deaf());
 	return v;
 }
 
@@ -125,7 +126,7 @@ void fabric::update()
 		return;
 	m_last = std::move(in);
 	m_version = m_sys.tables().version;
-	m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_sys.links(), m_cfg));
+	m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_sys.links(), m_sys.deaf(), m_cfg));
 	compiles++;
 }
 
