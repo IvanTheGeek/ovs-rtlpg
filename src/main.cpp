@@ -20,21 +20,22 @@
 //
 // --link PORT=SPEED (repeatable) plugs a cable into a physical port. SPEED is
 // the best that its other end can do (sys/system.h set_link()): a copper port
-// links at what both ends offer.
+// links at what both ends offer, and an SFP cage's at SPEED alone. "up" is a
+// cable whose other end does up to 1G, or for a cage what its module does.
 //
 // --nic PATH --nic-port N wires physical port N straight to the CPU port,
 // through a UNIX stream socket at PATH in QEMU -netdev stream framing (see
-// net/stream.h); the port gets a 1G link unless --link says otherwise.
+// net/stream.h); the port has a cable as with --link N=up, unless there is one.
 // --trace-nic logs every frame, with the CPU's busy cycles per reply.
 //
 // --ofp PATH makes rtlsim the OpenFlow controller of an OVS bridge, which
 // connects to the UNIX socket at PATH (see net/openflow.h): OpenFlow port N
-// is physical port N - 1, its link follows the OVS port's (at the --link
-// speed if given, else 1G). The bridge's flows are compiled from the chip's
-// state (fabric/fabric.h): the front ports switch as the firmware configured
-// them, frames for the CPU are packet-ins, and the CPU's frames go out as
-// packet-outs. --trace-of logs the connection, port changes, learning and
-// ageing. --nic and --ofp can be used together, on different ports.
+// is physical port N - 1, its link follows the OVS port's (with the speed that
+// --link has for it, else as with "up"). The bridge's flows are compiled from
+// the chip's state (fabric/fabric.h): the front ports switch as the firmware
+// configured them, frames for the CPU are packet-ins, and the CPU's frames go
+// out as packet-outs. --trace-of logs the connection, port changes, learning
+// and ageing. --nic and --ofp can be used together, on different ports.
 //
 // --realtime keeps the firmware's clock (31.25 M machine cycles a second)
 // from running ahead of the wall clock while a peer is connected, so a peer's
@@ -155,7 +156,7 @@ static std::vector<u8> load(const char *path)
 static bool parse_link(const char *s, unsigned *port, int *speed)
 {
 	static const std::pair<const char *, int> speeds[] = {
-		{"10m", 0}, {"100m", 1}, {"1g", 2}, {"10g", 4}, {"2g5", 5}, {"5g", 6}, {"down", rtl837x_system::LINK_DOWN},
+		{"10m", 0}, {"100m", 1}, {"1g", 2}, {"10g", 4}, {"2g5", 5}, {"5g", 6}, {"down", rtl837x_system::LINK_DOWN}, {"up", rtl837x_system::UNSAID},
 		{"10m-half", 0 | rtl837x_system::HALF}, {"100m-half", 1 | rtl837x_system::HALF},
 	};
 	const char *eq = strchr(s, '=');
@@ -496,7 +497,7 @@ int main(int argc, char **argv)
 	};
 	if (wire) {
 		if (!sys.cable(nic_port))
-			sys.set_link(nic_port, 2);
+			sys.set_link(nic_port, rtl837x_system::UNSAID);
 		there = 1u << nic_port;
 		peers();
 	}
@@ -504,8 +505,12 @@ int main(int argc, char **argv)
 		bool empty = true;
 		for (auto &[slot, path] : sfps)
 			empty &= slot != c.slot;
-		if (empty && sys.cable(c.phys))
+		if (!sys.cable(c.phys))
+			continue;
+		if (empty)
 			fprintf(stderr, "rtlsim: port %u is SFP cage %u's, which is empty: no link without a module (--sfp %u=EEPROM.bin)\n", c.phys, c.slot, c.slot);
+		else if (!sys.module_fits(c.phys))
+			fprintf(stderr, "rtlsim: port %u is SFP cage %u's, whose module is made for another speed than --link has: no link unless the firmware sets the port to that one\n", c.phys, c.slot);
 	}
 	// A port that the firmware switches off is down for its peer, too, and so is
 	// one that it sets to a speed that the peer doesn't have.
@@ -521,7 +526,7 @@ int main(int argc, char **argv)
 		ofp->port_status = [&](unsigned p, bool exists, bool up) {
 			if (int(p) == nic_port)
 				return;
-			int speed = 2;
+			int speed = rtl837x_system::UNSAID;
 			for (auto &[lp, sp] : links)
 				if (lp == p && sp != rtl837x_system::LINK_DOWN)
 					speed = sp;

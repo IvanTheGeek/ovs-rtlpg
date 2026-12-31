@@ -13,9 +13,9 @@ and stays down otherwise, so the firmware sees that port's link down. A
 --port puts a real interface there instead (say eth1, cabled to a LAN or
 another switch): it moves into the switch's namespace for as long as the
 switch runs, with no address and IPv6 off, and is back, down, afterwards.
-eth0 is refused. A --host or a --port in an SFP cage comes with a module (1G,
-or 10G if RTLSIM-ARGS have --link P=10g), as the port has no link without one,
-unless the board file or an --sfp there names another. --flash keeps the switch's
+eth0 is refused. A --host or a --port in an SFP cage comes with a module (1G, or
+the speed that RTLSIM-ARGS have: --link P=10g, 2g5 or 100m), as the port has no link
+without one, unless the board file or an --sfp there names another. --flash keeps the switch's
 flash in a file, so its saved config (address, VLANs...) survives a restart. Then:
 
     sudo ip netns exec rtl-sw0-1 ping 192.168.10.247      # the firmware's default address
@@ -104,8 +104,9 @@ class Lab:
         for n, p in enumerate((p for p in self.board["ports"] if p.get("sfp")), 1):
             if p["front"] in {**self.hosts, **self.ports} and not p["sfp"].get("module"):
                 slot, path = p["sfp"].get("slot", n), os.path.join(self.dir, f"module{n}.bin")
+                speed = [x.split("=")[1] for x in self.extra if x.startswith(f"{p['phys']}=")][-1:]		# --link's
                 with open(path, "wb") as f:
-                    f.write(mksfp.eeprom("10g" if f"{p['phys']}=10g" in self.extra else "1g"))
+                    f.write(mksfp.eeprom(speed[0] if speed and speed[0] in mksfp.SPEEDS else "1g"))
                 args += ["--sfp", f"{slot}={path}"]
         return args
 

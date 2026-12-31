@@ -16,8 +16,9 @@ container (Docker) and needs no root.
   CLI, as on the real switch.
 - **Settings:** `-fw_cfg name=opt/rtlsw/conf,string="SFP1=10g"` (or
   `,file=rtlsw.conf`): shell variables `FIRMWARE`, `BOARD`, `SFP1`/`SFP2`
-  (`10g`|`1g`: a module in that cage, with light; else a cage that a NIC is
-  the port of has the board's, or a `1g` one), and `RTLSIM_ARGS`.
+  (`10g`|`2g5`|`1g`|`100m`: a module in that cage, with light, and a cable at
+  that speed; else a cage that a NIC is the port of has the board's, or a `1g`
+  one), and `RTLSIM_ARGS`.
   `-fw_cfg name=opt/rtlsw/firmware,file=fw.bin` replaces the built-in
   firmware (the newest SWTG024AS compact build when the image was made).
 - **Persistence:** without a data disk, the switch's flash is fresh at every

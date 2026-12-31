@@ -192,6 +192,7 @@ def main():
             c.write(port_speed(CAGE, "100h") + phy(CAGE, CONTROL, 0x0940))
             got = c.reg(UP) >> 8 & 1, c.reg(0x63f4) & 15, c.told(), c.others()
             check(got == (1, 4, False, []), f"the same registers of a cage's port: its link stays {got}")
+            c.write(reg_write(0x7b20, 0x05 << 5))		# its SerDes's mode for 100M
             sim.link(CAGE, speed="100m-half")
             check(c.reg(0x63f4) & 15 == 1, "a cage's port has no duplex: 100m-half is 100m there")
         with Sim(image, board=BOARD, rtlsim=a.rtlsim, args=["--quiet", "--link", f"{P}=10m-half", "--link", f"{Q}=100m-half"]) as sim:

@@ -27,8 +27,7 @@ install -D -m 755 /work/build-musl/rtlsim $R/usr/bin/rtlsim
 install -D -m 644 /fw/firmware.bin $R/usr/share/rtlsw/firmware.bin
 mkdir -p $R/usr/share/rtlsw/boards
 cp /src/boards/*.json $R/usr/share/rtlsw/boards/
-python3 /src/tools/mksfp.py $R/usr/share/rtlsw/sfp-10g.bin --speed 10g
-python3 /src/tools/mksfp.py $R/usr/share/rtlsw/sfp-1g.bin --speed 1g --model SFP-1G-SX
+for s in 10g 2g5 1g 100m; do python3 /src/tools/mksfp.py $R/usr/share/rtlsw/sfp-$s.bin --speed $s; done
 echo rtlsw > $R/etc/hostname
 printf '/dev/vda2\t/\text4\tdefaults,noatime\t0 1\n' > $R/etc/fstab
 # console: a root shell on ttyS0 (the firmware has ttyS1)
