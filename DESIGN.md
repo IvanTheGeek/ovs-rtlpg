@@ -122,7 +122,7 @@ traced. Registers that need behaviour get a handler:
   What comes over a veth isn't always as on a cable: a short frame has no
   padding, so that it counts for fewer bytes, and what a host with TSO on
   hands over in one piece, up to 64 KB, is one frame. A chip reset clears
-  the counters.
+  the counters. A port has 52, and the next port's follow.
 - **Reset** (`REG_RESET`, chip reset): resets the CPU; flash and the PHY state persist.
 - **Random number** (`RAND_NUM*`), the seconds counter.
 
