@@ -1,0 +1,21 @@
+{
+  "name": "npa_ap_7024_2_5g",
+  "comment": "Drafted by tools/mkboard.py from RTLPlayground machine/pcb/F7005_2_5GPOE_V1_0.c.",
+  "model": "NPA AP-7024-2.5G",
+  "chip": "RTL8372",
+  "uuid": "0x7c76f200",
+  "lot": "0xbb000000",
+  "flash": {
+    "size": "512K",
+    "jedec": "ef40",
+    "comment": "from RTLPlayground's doc/supported_devices.md"
+  },
+  "ports": [
+    {"phys": 4, "front": "1"},
+    {"phys": 5, "front": "2"},
+    {"phys": 6, "front": "3"},
+    {"phys": 7, "front": "4"},
+    {"phys": 8, "front": "5", "sfp": {"slot": 1, "detect_gpio": 38, "los_gpio": null, "i2c": [49, 48], "module": null}},
+    {"phys": 3, "front": "6", "sfp": {"slot": 2, "detect_gpio": 37, "los_gpio": null, "i2c": [47, 46], "module": null}}
+  ]
+}
