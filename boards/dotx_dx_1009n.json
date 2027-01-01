@@ -6,9 +6,9 @@
   "uuid": "0x1f37c700",
   "lot": "0xc7000000",
   "flash": {
-    "size": "2M",
+    "size": "512K",
     "jedec": "ef40",
-    "comment": "assumed: the source doesn't say"
+    "comment": "from RTLPlayground's doc/supported_devices.md"
   },
   "factory_mac_at": "0",
   "ports": [

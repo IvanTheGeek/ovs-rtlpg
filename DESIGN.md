@@ -332,9 +332,11 @@ one misbehaves as it would on silicon. `tools/mkboard.py` drafts the files
 from RTLPlayground's machine sources: chipset, port map, SFP wiring, factory
 MAC offset, reset pin, and the extra chips (RTL8224 PHYs on RTL8373 boards,
 an RTL8238B where the init code loads one). The source doesn't give the
-flash size, so a table in the tool does (2M assumed otherwise). The UUID and
-lot come from the machine name, so boards don't share a MAC. `boards/` has a
-draft for each machine. rtlsim reads `chip`, `revision`, `uuid`, `lot`,
+flash size, but the tables of devices in RTLPlayground's `doc/` do for most
+machines (a table in the tool for a few more, 2M assumed otherwise): it
+matters, since RTLPlayground's firmware can't be updated from its web page
+with less than 1 MB. The UUID and lot come from the machine name, so boards
+don't share a MAC. `boards/` has a draft for each machine. rtlsim reads `chip`, `revision`, `uuid`, `lot`,
 `flash`, and `ports` with `phys`, `front` and `sfp`; `chips` waits for the
 RTL8224 and RTL8238B models. The bench board (`swgt024_v2_0_unmanaged`) is
 also built in. `--sfp SLOT=EEPROM.bin` inserts a

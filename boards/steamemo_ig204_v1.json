@@ -6,9 +6,8 @@
   "uuid": "0x1a7aa300",
   "lot": "0x05000000",
   "flash": {
-    "size": "2M",
-    "jedec": "ef40",
-    "comment": "assumed: the source doesn't say"
+    "size": "4M",
+    "jedec": "ef40"
   },
   "ports": [
     {"phys": 4, "front": "1"},

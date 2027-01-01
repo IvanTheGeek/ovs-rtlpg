@@ -14,6 +14,11 @@ each form:
 mkboard.py --all drafts the same board from each, and rtlsim takes it. A tree
 without machines is an error. With --rtlpg (make test's RTLPG, if it is there)
 it drafts every machine of that tree too.
+
+The flash size comes from RTLPlayground's pages, by the device's name, and by
+the PCB for a model that has come with more than one: a tree for each way the
+pages say it, or don't (FLASH). The tool's own table goes before them, as it
+has this board, and --flash before both.
 """
 import argparse, glob, json, os, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,10 +69,33 @@ FORMS = {
 }
 WANT = {
     "name": "poe_2g040210gsm", "model": MODEL, "chip": "RTL8372", "factory_mac_at": "0x1FC000", "reset_gpio": 48,
+    "flash": {"size": "2M", "jedec": "ef40"},
     "ports": [{"phys": 4, "front": "1"}, {"phys": 5, "front": "2"}, {"phys": 6, "front": "3"}, {"phys": 7, "front": "4"},
               {"phys": 8, "front": "5", "sfp": {"slot": 1, "detect_gpio": 38, "los_gpio": None, "i2c": [39, 40], "module": None}},
               {"phys": 3, "front": "6", "sfp": {"slot": 2, "detect_gpio": 37, "los_gpio": None, "i2c": [41, 40], "module": None}}],
     "chips": [{"type": "rtl8238b", "i2c": [47, 46], "addr": "0x20"}],
+}
+LIST = "| Brand | Type | Managed | PCB | Flash | Ports |\n|---|---|---|---|---|---|\n"
+PAGE = "# The board\n\n| Brand | Type | Managed | PCB | Flash | Chip RTL |\n|---|---|---|---|---|---|\n"
+DEVICES, PCB_PAGE = "doc/supported_devices.md", "doc/devices/PCB-SWTG024AS-V2.1.1_19023.md"
+V210 = "| Sodola | SL902-SWTG024AS | Yes | [PCB-SWTG024AS-V2.1.0_19023](devices/PCB-SWTG024AS-V2.1.0_19023.md) | 2M | 4 + 2 |\n"
+V211 = "| Sodola | SL902-SWTG024AS | No | [the newer one](devices/PCB-SWTG024AS-V2.1.1_19023.md) | %s | 4 + 2 |\n"
+OTHER = "| Sodola | SL902-SWTGW124AS | Yes | [PCB-SWTG024AS-V2.1.1_19023](devices/PCB-SWTG024AS-V2.1.1_19023.md) | 2M | 4 + 2 |\n"
+ASSUMED = {"size": "2M", "jedec": "ef40", "comment": "assumed: the source doesn't say"}
+# What the pages say of a Sodola SL902-SWTG024AS on the PCB V2.1.1, and the flash its board file should have then
+FLASH = {
+    "no pages": ({}, ASSUMED),
+    "two PCBs, this one 0.5M": ({DEVICES: LIST + OTHER + V210 + V211 % "0.5M"}, ("512K", DEVICES)),
+    "nothing in the list, 16M on the PCB's page": ({DEVICES: LIST + V210 + V211 % "", PCB_PAGE: PAGE + V211 % "16M"}, ("16M", PCB_PAGE)),
+    "both the same": ({DEVICES: LIST + V211 % "1M", PCB_PAGE: PAGE + V211 % "1 MB (Winbond 25Q)"}, ("1M", DEVICES)),
+    "4 Mbit / 512 KB stock": ({PCB_PAGE: PAGE + V211 % "4 Mbit / 512 KB stock"}, ("512K", PCB_PAGE)),
+    "W25Q40 (512 KiB)": ({PCB_PAGE: PAGE + V211 % "W25Q40 (512 KiB)"}, ("512K", PCB_PAGE)),
+    "only a chip's name": ({DEVICES: LIST + V210 + V211 % "PUYA P25D40SH"}, ASSUMED),
+    "the list 512K, the page 2M": ({DEVICES: LIST + V211 % "512K", PCB_PAGE: PAGE + V211 % "2M"}, ASSUMED),
+    "the brand in its type, too": ({DEVICES: LIST + (V211 % "4M").replace("| SL902", "| Sodola-SL902")}, ("4M", DEVICES)),
+    "another model on this PCB": ({DEVICES: LIST + OTHER}, ASSUMED),
+    "the model on two others": ({DEVICES: LIST + V210 + V210.replace("V2.1.0", "V2.0")}, ASSUMED),
+    "the model on one other PCB": ({DEVICES: LIST + V210}, ("2M", DEVICES)),
 }
 failures = 0
 
@@ -97,7 +125,9 @@ def main():
         for n, (form, files) in enumerate({**FORMS, "no machines": {}}.items()):
             tree, out = os.path.join(d, f"tree{n}"), os.path.join(d, f"boards{n}")
             os.makedirs(os.path.join(tree, "machine/pcb"))
-            for name, text in {"../rtl837x_pins.h": PINS, **files}.items():
+            os.makedirs(os.path.join(tree, "doc"))
+            said = LIST + "| MokerLink | POE-2G040210GSM | Yes | | 16M | 4 + 2 |\n"
+            for name, text in {"../rtl837x_pins.h": PINS, f"../{DEVICES}": said, **files}.items():
                 with open(os.path.join(tree, "machine", name), "w") as f:
                     f.write(text)
             r, boards = draft_all(tree, out)
@@ -113,6 +143,23 @@ def main():
             r = subprocess.run([a.rtlsim, "--image", image, "--cycles", "1000", "--quiet", "--board", path],
                                stdin=subprocess.DEVNULL, capture_output=True, text=True)
             check(r.returncode == 2, f"{form}: rtlsim takes it" + (f": {r.stderr.strip()}" if r.returncode != 2 else ""))
+        for n, (case, (pages, want)) in enumerate(FLASH.items()):
+            tree, out = os.path.join(d, f"flash{n}"), os.path.join(d, f"flash-boards{n}")
+            registry = json.dumps([{"machine": "SODOLA_SL902_SWTG024AS", "friendly_name": "Sodola SL902-SWTG024AS", "pcb": "PCB_SWTG024AS_V2_1_1_19023"}])
+            for path, text in {"rtl837x_pins.h": PINS, "machine/machines.json": registry,
+                               "machine/pcb/PCB_SWTG024AS_V2_1_1_19023.c": CHIPSET + SDS_SETTINGS, **pages}.items():
+                os.makedirs(os.path.dirname(os.path.join(tree, path)), exist_ok=True)
+                with open(os.path.join(tree, path), "w") as f:
+                    f.write(text)
+            r, boards = draft_all(tree, out)
+            got = [b["flash"] for b in boards.values()]
+            if want is not ASSUMED:
+                want = {"size": want[0], "jedec": "ef40", "comment": f"from RTLPlayground's {want[1]}"}
+            check(got == [want], f"flash, {case}: {want['size']}{', assumed' if want is ASSUMED else ''}"
+                  + (f"; not {got or r.stderr.strip()[-300:]}" if got != [want] else ""))
+        r = subprocess.run([sys.executable, os.path.join(HERE, "../../tools/mkboard.py"), tree, "SODOLA_SL902_SWTG024AS", "--flash", "8M"],
+                           capture_output=True, text=True)
+        check('"size": "8M"' in r.stdout and "comment" not in json.loads(r.stdout)["flash"], f"flash, {case}, and --flash 8M: 8M")
         if a.rtlpg:
             r, boards = draft_all(a.rtlpg, os.path.join(d, "rtlpg"))
             bad = [b["name"] for b in boards.values() if not b["ports"] or any("sfp" in p and not p["sfp"]["i2c"] for p in b["ports"])]

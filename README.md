@@ -113,9 +113,10 @@ on silicon. `--board FILE` (`src/sys/board.h`) gives the chip type, revision,
 UUID and lot number (which set the default MAC), the flash chip, the front
 ports, and the SFP cages (slot, detect/LOS pins, I2C pins) and their modules.
 `tools/mkboard.py` drafts a file from RTLPlayground's machine sources;
-`boards/` has a draft for each of its machines, with the flash size filled in
-where the source omits it. The built-in default is the SWTG024AS
-(`boards/swgt024_v2_0_unmanaged.json`).
+`boards/` has a draft for each of its machines. The flash size isn't in those
+sources; it comes from RTLPlayground's pages of devices, and a file says so if
+they don't have it and 2 MB is assumed (`--flash` sets another). The built-in
+default is the SWTG024AS (`boards/swgt024_v2_0_unmanaged.json`).
 
 `--sfp SLOT=EEPROM.bin` inserts a module in cage 1 or 2: its detect pin goes
 low and its EEPROM (SFF-8472 A0h, plus A2h diagnostics if the file is 512

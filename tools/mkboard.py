@@ -22,15 +22,18 @@ MACHINE_init.c instead.
   drives; a board whose init code loads an RTL8238B gets it, at PSE_ADDR on
   the GPIO pins the code bit-bangs.
 - Flash: the source doesn't say (61 boards put the factory MAC at 0x1FC000,
-  the 512K ones included), so it comes from --flash, the KNOWN_FLASH table,
-  or is assumed 2M (and the file says so).
+  the 512K ones included), but RTLPlayground's pages do for most: the table in
+  doc/supported_devices.md, and the one on the PCB's page in doc/devices/. It
+  comes from --flash, the KNOWN_FLASH table, or those pages, or is assumed 2M
+  (and the file says so).
 - Identity: a UUID and lot made from the machine name, so two simulated
   boards don't share a MAC.
 The result is a draft: check it, and edit what the source gets wrong.
 """
-import argparse, hashlib, json, os, re, sys
+import argparse, functools, glob, hashlib, json, os, re, sys
 
-KNOWN_FLASH = {"SWGT024_V2_0_UNMANAGED": "512K", "AMPCOM_WAM902_SWTG018AS": "2M", "POE_2G040210GSM": "2M"}
+KNOWN_FLASH = {"SWGT024_V2_0_UNMANAGED": "512K", "AMPCOM_WAM902_SWTG018AS": "2M", "POE_2G040210GSM": "2M",
+               "STEAMEMO_IG204_V1": "4M"}	# its page has the chip's name only, cFeon Q32A: 32 Mbit
 # The bench SWTG024AS's own identity, so its MAC stays 06:0f:00:c8:54:07
 KNOWN_ID = {"SWGT024_V2_0_UNMANAGED": {"revision": "0x68", "uuid": "0xc8540700", "lot": "0x0f000000"}}
 
@@ -60,6 +63,45 @@ def array(src, name):
 def members(src, name):
     """What the initialiser sets in .NAME, one ".NAME.member = value," each."""
     return dict(re.findall(re.escape("." + name) + r"\.(\w+)\s*=\s*([^,\n(]+(?:\([^)]*\))?)\s*,", src))
+
+
+def name(s):
+    """A device's or a PCB's name as the machines have it: capitals, figures and single underscores."""
+    return re.sub(r"[^A-Z0-9]+", "_", s.upper()).strip("_")
+
+
+@functools.lru_cache
+def devices(rtlpg):
+    """The rows of RTLPlayground's tables of devices: [({its names}, its PCB, its flash in bytes or None, the page)]."""
+    rows = []
+    for path in [os.path.join(rtlpg, "doc/supported_devices.md")] + sorted(glob.glob(os.path.join(rtlpg, "doc/devices/*.md"))):
+        head = None
+        for line in open(path, encoding="utf-8") if os.path.exists(path) else ():
+            cells = [x.strip() for x in line.strip().strip("|").split("|")] if line.startswith("|") else None
+            if not cells or not head:		# a table's first line names its columns
+                head = cells and [x.lower() for x in cells]
+            elif len(cells) == len(head) and {"brand", "type", "flash"} <= set(head):
+                row = dict(zip(head, cells))
+                link = re.search(r"([^/(]+)\.md\)", row.get("pcb", ""))		# the list has one; the other pages are a PCB's each
+                size = re.search(r"([\d.]+) *([KM])(?:i?B)?(?![A-Za-z])", row["flash"])	# not the Mbit of "4 Mbit / 512 KB"
+                rows.append(({name(row["brand"] + " " + row["type"]), name(row["type"])},		# some types have the brand in them
+                             name(link[1] if link else os.path.basename(path)[:-3]),
+                             int(float(size[1]) * (1 << {"K": 10, "M": 20}[size[2]])) if size else None, os.path.relpath(path, rtlpg)))
+    return rows
+
+
+def documented_flash(rtlpg, names, pcb):
+    """(size, page) for the device of these names; (None, None) if the pages don't say. A model can come with several
+    PCBs, each with a flash of its own: then only this one's row counts."""
+    rows = [r for r in devices(rtlpg) if r[0] & {name(n) for n in names}]
+    mine = [r for r in rows if r[1] in (name(pcb), name(pcb.split("__")[0]))]		# machine/pcb/ has PCB__VARIANT, too
+    if not mine and len({r[1] for r in rows}) == 1:
+        mine = rows
+    found = {r[2]: r[3] for r in reversed(mine) if r[2]}
+    if len(found) != 1:
+        return None, None
+    (size, page), = found.items()
+    return f"{size >> 20}M" if size >= 1 << 20 else f"{size >> 10}K", page
 
 
 def registry(rtlpg):
@@ -121,7 +163,11 @@ def board(rtlpg, machine, flash=None):
         chips.append({"type": "rtl8238b", "i2c": [pin(sda.group(1)) if sda else None, pin(scl.group(1)) if scl else None],
                       "addr": addr.group(1) if addr else None})
 
-    size = flash or KNOWN_FLASH.get(machine)
+    title = reg[machine]["friendly_name"] if reg else model.group(1) if model else machine
+    size, page = flash or KNOWN_FLASH.get(machine), None
+    if not size:
+        pcb = reg[machine]["pcb"] if reg else os.path.basename(os.path.realpath(os.path.join(mdir, src + ".c")))[:-2]
+        size, page = documented_flash(rtlpg, (title, machine), pcb)
     digest = hashlib.sha256(machine.encode()).digest()
     ident = KNOWN_ID.get(machine, {"uuid": "0x%02x%02x%02x00" % (digest[0], digest[1], digest[2]),
                                    "lot": "0x%02x000000" % (digest[3] | 1)})
@@ -129,12 +175,14 @@ def board(rtlpg, machine, flash=None):
          "comment": f"Drafted by tools/mkboard.py from RTLPlayground machine/{src}." + ("c" if reg else "{h,c}")
                     + (f" ({os.path.basename(os.path.realpath(os.path.join(mdir, src + '.c')))})"
                        if os.path.islink(os.path.join(mdir, src + ".c")) else "") + ".",
-         "model": reg[machine]["friendly_name"] if reg else model.group(1) if model else machine,
+         "model": title,
          "chip": chip.group(1) if chip else "RTL8372",
          **ident,
          "flash": {"size": size or "2M", "jedec": "ef40"}}
     if not size:
         b["flash"]["comment"] = "assumed: the source doesn't say"
+    elif page:
+        b["flash"]["comment"] = f"from RTLPlayground's {page}"
     mac = field(c, "mac_flash_offset")
     if mac:
         b["factory_mac_at"] = mac
