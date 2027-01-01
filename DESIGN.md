@@ -129,7 +129,7 @@ traced. Registers that need behaviour get a handler:
   padding, so that it counts for fewer bytes, and what a host with TSO on
   hands over in one piece, up to 64 KB, is one frame. What comes to a port
   without a link of its own (below) doesn't count, though OVS has it. A chip
-  reset clears the counters.
+  reset clears the counters. A port has 52, and the next port's follow.
 - **Reset** (`REG_RESET`, chip reset): resets the CPU, and puts the registers
   and the tables back to their start, as at power-on; flash, xdata and the PHY
   state persist.

@@ -420,9 +420,10 @@ u64 switch_tables::counted(unsigned port, u8 counter) const
 
 void switch_tables::stat_exec(u32 v)
 {
-	u8 const cnt = u8((((v >> 8) & 0xff) << 3) | ((v >> 5) & 0x7));
-	u8 const port = (v >> 1) & 0xf;
-	u64 const c = m_counters[port].set[cnt & 0x3f] + counted(port, cnt & 0x3f);
+	unsigned const n = ((v >> 8) & 0x7) << 3 | ((v >> 5) & 0x7);
+	unsigned const port = (((v >> 1) & 0xf) + n / PORT_COUNTERS) & 0xf;
+	u8 const cnt = u8(n % PORT_COUNTERS);
+	u64 const c = m_counters[port].set[cnt] + counted(port, cnt);
 	m_core.set_reg(STAT_V_HIGH, u32(c >> 32));
 	m_core.set_reg(STAT_V_LOW, u32(c));
 }

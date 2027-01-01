@@ -18,12 +18,13 @@ The image reads a few of the counters again and again, as a firmware does
 - a chip reset clears them. The image does that, and the other, when it is sent
   a character;
 - only a PHY in the chip counts: four on an RTL8372, eight on an RTL8373;
+- a port has 52 counters, and the next port's follow;
 - under --control nothing counts but what stat set says.
 """
 import argparse, os, select, socket, struct, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, ".."), os.path.join(HERE, "../phy")]
-from rtlsim_ctl import Sim
+from rtlsim_ctl import Sim, SimError
 from test_port_off import OFF, code, power
 
 BOARDS = os.path.join(HERE, "../../boards")
@@ -32,7 +33,9 @@ P, CAGE = 4, 8				# physical: a copper port, an SFP cage's
 # as RTLPlayground's web page has them: octets in and out, the flexible sets, queue 0, good out and in, errors, the PHY's
 OCTETS_IN, OCTETS_OUT, QUEUE_0, GOOD_OUT, GOOD_IN, ERRORS, PHY_OUT, PHY_IN = 0, 1, 45, 46, 47, 48, 49, 50
 FORCE = 0x6344 + 4 * P			# the port's MAC: 0x195 forces its link down, 0x194 doesn't
+EACH = 52				# counters a port has: the next port's follow
 READ = [(p, c) for p in (P, CAGE, 0, 3) for c in (OCTETS_IN, OCTETS_OUT, 29, 30, 31, 32, QUEUE_0, GOOD_OUT, GOOD_IN, ERRORS, PHY_OUT, PHY_IN)]
+READ += [(P - 1, EACH + OCTETS_IN)]
 SWITCH = {0x4e1c: 0x001001, 0x4e20: 0x001001, 0x4e24: 0x001001, 0x4e28: 0x001001, 0x4e2c: 0x001001,	# PVID 1
           0x5cb8: 1 << 25 | 0x1f8 << 10 | 0x3f8, 0x5cac: 1 << 16 | 3 << 8 | 3,			# VLAN 1 on every port
           0x7844: 0x7fd, 0x7860: 1}		# the CPU's port: room for sending, and sending on
@@ -138,8 +141,9 @@ def wire(rtlsim, path, sock, off):
                 s.sendall(len(f).to_bytes(4, "big") + f)
             return c.read()
     lacp = bytes.fromhex("0180c2000002") + bytes(110)		# the chip drops these until it is told otherwise (src/sys/rma.h)
+    octets = 10 * 204 + 64 + 1518
     wrong = differ(passed(path, *[bytes(200)] * 10, bytes(42), bytes(1514)),
-                   {**expected(P, True, 12, 10 * 204 + 64 + 1518, 2, 104 + 64), **expected(CAGE, False, 0, 0, 0, 0)})
+                   {**expected(P, True, 12, octets, 2, 104 + 64), **expected(CAGE, False, 0, 0, 0, 0), (P - 1, EACH + OCTETS_IN): octets})
     check(not wrong, f"--nic: 12 frames in, of 200, 42 and 1514 bytes, and two out, of 100 and 42 {wrong or ''}")
     wrong = differ(passed(path, lacp, lacp), expected(P, True, 2, 240, 2, 104 + 64))
     check(not wrong, f"two that the chip drops count, too {wrong or ''}")
@@ -257,6 +261,15 @@ def control(rtlsim, path):
         got = counter(GOOD_IN)
         s.cmd(f"stat set {P} {GOOD_IN} 1234")
         check((got, counter(GOOD_IN)) == (0, 0x1234), f"--control: a frame in doesn't count, and stat set says what does ({got}, {counter(GOOD_IN):#x})")
+        for p, c, v in (P, EACH - 1, 51), (P + 1, 0, 100), (P + 1, 11, 111):
+            s.cmd(f"stat set {p} {c} {v:x}")
+        got = [counter(c) for c in (EACH - 1, EACH, 63)]
+        check(got == [51, 100, 111], f"a port's 52nd is its last: the next port's first 12 follow ({got})")
+        try:
+            said = s.cmd(f"stat set {P} {EACH} 1")
+        except SimError as e:
+            said = str(e)
+        check("counter 0-51" in str(said), f"and stat set has no other ({said})")
         s.cmd("reset")
         check(counter(GOOD_IN) == 0, f"until a chip reset ({counter(GOOD_IN):#x})")
 

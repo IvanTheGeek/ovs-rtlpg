@@ -103,7 +103,11 @@ public:
 	// chip's own PHYs count the same (the PHY in a module doesn't, so one beside
 	// the chip won't either). Which frames were unicast, multicast or broadcast,
 	// and their sizes, passed() isn't told: those read 0.
-	void set_counter(u8 port, u8 counter, u64 v) { m_counters[port & 15].set[counter & 63] = v; }
+	// A port has this many, and on the RTL8372 the next port's follow: what was
+	// read there as the 53rd to the 55th of each port were the first three of the
+	// next one.
+	static constexpr unsigned PORT_COUNTERS = 52;
+	void set_counter(unsigned port, unsigned counter, u64 v) { m_counters[port & 15].set[counter] = v; }
 	void passed(unsigned port, bool out, u64 frames, u64 bytes)
 	{
 		m_counters[port & 15].passed[out].frames += frames;
@@ -138,7 +142,7 @@ private:
 	std::array<u32, 4096> m_vlan{};
 	std::vector<l2_entry> m_l2;
 	struct port_counters {
-		u64 set[64] = {};
+		u64 set[PORT_COUNTERS] = {};
 		struct { u64 frames = 0, bytes = 0; } passed[2];	// in, out
 	} m_counters[16];
 };
