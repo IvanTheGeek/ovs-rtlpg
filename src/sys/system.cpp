@@ -219,7 +219,12 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 {
 	if (phys_port >= 10 || m_link[phys_port] == speed)
 		return;
+	bool const was = m_link[phys_port] != LINK_DOWN;
 	m_link[phys_port] = speed;
+	if (speed == LINK_DOWN)
+		m_link_lost[phys_port] = std::chrono::steady_clock::now();
+	if (was && !(m_core.reg(0x5350) & 0x10))	// L2_CTRL (sys/tables.h)
+		m_tables.flush(1u << phys_port, true);	// for another speed, too: the link goes in between
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
 	model_los();
 	m_cpu.set_int0(true);		// the falling edge IT0 waits for; released after a slice

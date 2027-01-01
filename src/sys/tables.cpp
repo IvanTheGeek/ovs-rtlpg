@@ -373,8 +373,11 @@ void switch_tables::table_done()
 
 void switch_tables::flush_exec(u32 ctrl)
 {
-	u16 const mask = ctrl & 0x3ff;
-	bool const dynamic_only = m_core.reg(L2_FLUSH_CNF) == 0;
+	flush(ctrl & 0x3ff, m_core.reg(L2_FLUSH_CNF) == 0);
+}
+
+void switch_tables::flush(u16 mask, bool dynamic_only)
+{
 	for (auto &e : m_l2) {
 		if (!e.present || is_l3mc(e))	// L3MC entries age/flush on their own path
 			continue;
