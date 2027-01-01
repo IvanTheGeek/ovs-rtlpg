@@ -320,6 +320,23 @@ void switch_tables::table_exec(u32 ctrl)
 		n++;
 	auto const skip = [&](const l2_entry &x) { return method == 3 && is_l3mc(x); };
 	l2_entry *e = nullptr;
+	if (clear && !write) {
+		// An RTL8372 deletes on a read, too, if the clear bit is still set from
+		// a delete: it answers for idx itself, as if found also when it is
+		// empty, and takes out what is there, a static entry as well (seen with
+		// method 3; that it leaves an L3MC entry there alone is assumed).
+		for (int i = 0; i < n; i++)
+			if (m_l2[i].idx == idx && !skip(m_l2[i]))
+				e = &m_l2[i];
+		l2_out(e, idx);
+		m_core.set_reg(TBL_DATA_0, (m_core.reg(TBL_DATA_0) & ~0x3000u) | 0x1000);
+		if (e) {
+			report("read-clears", "table: entry %03x is read with the clear bit set, and so deleted", idx);
+			e->present = false;
+			version++;
+		}
+		return;
+	}
 	for (int i = 0; i < n && !e; i++)
 		if (m_l2[i].idx >= idx && !skip(m_l2[i]))
 			e = &m_l2[i];

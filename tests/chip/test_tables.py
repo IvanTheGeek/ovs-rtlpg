@@ -13,6 +13,8 @@ in tables.cpp of what was measured on a switch:
   is once cleared, which leaves the outputs as they were;
 - the walk by index gives the next entry, round the end, and method 3 has
   unicast ones only; a write by index replaces the entry that sits there;
+- a read by index with the clear bit set gives what is at that very index, also
+  nothing, and takes it out, a static address too, and says so;
 - an IP multicast group has a key of its own, and is cleared by its index;
 - an RTL8224's SerDes command, which a firmware polls for, is done at once.
 """
@@ -53,6 +55,10 @@ class Tables(Chip):
     def l2(self):
         """The table as it is: {index: words}"""
         return {int(i, 16): tuple(int(w, 16) for w in ws) for i, *ws in (l.split() for l in self.block("table dump l2"))}
+
+    def said(self, kind):
+        """What the chip has found of this kind"""
+        return [text for _, k, text in self.checks() if k == kind]
 
 
 def vlans(rtlsim):
@@ -114,6 +120,25 @@ def by_index(rtlsim):
         check(c.l2() == {ib: b, ig: g}, "a write of an entry that isn't valid: the one there is gone")
 
 
+def read_clears(rtlsim):
+    with Tables(rtlsim) as c:
+        a, b, g = entry(A, 1, 4), entry(B, 1, 6, static=1), group("239.1.2.3", 1 << 4)
+        ia, ib, ig = (c.do(WRITE, BY_MAC, w)[0] & 0xfff for w in (a, b, g))
+        all3, free = {ia: a, ib: b, ig: g}, next(i for i in range(4096) if i not in (ia, ib, ig))
+        c.lookup(entry(A, 1, 0))
+        got = c.do(0, NEXT_UNICAST | CLEAR, index=free)
+        check(got == (HIT | free, (0, 0, 0)) and c.l2() == all3, f"a read of a free index with the clear bit: found, and empty {got}")
+        got = c.do(0, NEXT_UNICAST | CLEAR, index=ig)
+        check(got == (HIT | ig, (0, 0, 0)) and c.l2() == all3, f"a group's index, when unicast addresses are asked for: the same, and the group stays {got}")
+        check(not c.said("read-clears"), "nothing was deleted, and nothing said")
+        got = c.do(0, NEXT_UNICAST | CLEAR, index=ia), c.do(0, NEXT_UNICAST | CLEAR, index=ib)
+        check(got == ((HIT | ia, a), (HIT | ib, b)) and c.l2() == {ig: g}, "an address and a static one: each is given, and gone then")
+        said = c.said("read-clears")
+        check([t.split()[2] for t in said] == [f"{i:03x}" for i in (ia, ib)], f"and it says so, with the index {said}")
+        check(c.do(0, NEXT_UNICAST | CLEAR, index=ia) == (HIT | ia, (0, 0, 0)), "the first once more: empty")
+        check(c.lookup(a)[0] == MISS and c.do(0, NEXT, index=0) == (HIT | ig, g), "without the bit a read deletes nothing, and the walk goes on to the next entry")
+
+
 def groups(rtlsim):
     with Tables(rtlsim) as c:
         g, other = group("239.1.2.3", 1 << 4), group("239.1.2.4", 0)
@@ -139,4 +164,4 @@ def serdes(rtlsim):
 
 
 if __name__ == "__main__":
-    sys.exit(results("test_tables", vlans, addresses, by_index, groups, serdes))
+    sys.exit(results("test_tables", vlans, addresses, by_index, read_clears, groups, serdes))
