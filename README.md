@@ -332,9 +332,10 @@ for what they need, not for a time that should be enough.
   cable's other end can have. It takes a port down at its own end alone, too, by
   a copper module or by its MAC.
 - **`tests/chip`** asks the chip as a firmware would, without one: the VLAN and
-  address tables, which addresses go with a port's link and which by a flush,
-  also with `--stale-flush`, the flash's commands, its random number, where the
-  CPU's frames go, and what a chip reset leaves behind.
+  address tables, and that the flows follow them, which addresses go with a
+  port's link and which by a flush, also with `--stale-flush`, the flash's
+  commands, its random number, where the CPU's frames go, and what a chip reset
+  leaves behind.
 - **`tests/multicast`** follows a stream to an IP multicast group in the table,
   one that isn't, and one with an entry for a single sender.
 - **`tests/cpu`** has small programs for the 8051: its timers, asleep and
