@@ -85,7 +85,7 @@
 //   checks                            ok <n>, then "<t> <kind> <text>": everything
 //       the model found since the start, t when it found it (kinds:
 //       unmodelled, bank-ret, uart-lost, bank, flash-busy, early-reset,
-//       nic-rx-full, read-clears;
+//       nic-rx-full, read-clears, stale-flush;
 //       stack is to come). The
 //       bank checker (--check-banks) sums up its findings when asked: its
 //       lines carry the time of the checks request, not of the read.

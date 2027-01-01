@@ -10,6 +10,7 @@
 //          [--flash-timing] [--trace-reset] [--flash-secreg FILE]
 //          [--control SOCKET [--map FILE] [--no-flash-timing] [--no-early-reset-hang]]
 //          [--check-flash-busy] [--cov FILE] [--early-reset-hang] [--nic-rx-ring BYTES]
+//          [--stale-flush N]
 //
 // --flash keeps the chip in a file: created (erased, with --image programmed
 // at 0) when missing, used as it is otherwise, so the saved config and
@@ -115,6 +116,14 @@
 // dropped. With --control it is 10240 unless given; without, only the ring
 // the firmware programs limits it, as before (RTLPlayground programs 10 KiB).
 //
+// --stale-flush N has every Nth flush of learned addresses take the ports that
+// its register (0x53d4) had before the write that starts it, as an RTL8372 was
+// seen to do now and then. So a firmware that writes the ports and the execute
+// bit at once leaves addresses where it shouldn't, and one that writes the
+// ports first doesn't notice. 1 is every one. Where a firmware flushes several
+// ports one after another, each mistake then mends the one before: take 2. And
+// 4 is about as often as on the RTL8372.
+//
 // --cov FILE writes which instructions ran (sys/coverage.h) to FILE when
 // rtlsim ends, for tools/cov_report.py; with --control, cov dump does.
 //
@@ -219,6 +228,7 @@ int main(int argc, char **argv)
 	bool early_reset_hang = false;
 	unsigned switch_init_reg = 0, switch_init_mask = 0;
 	long nic_rx_ring = -1;
+	int stale_flush = 0;
 	long ageing = fcfg.ageing_s;
 	const char *cov_file = nullptr;
 	coverage cov_bits;
@@ -320,6 +330,13 @@ int main(int argc, char **argv)
 			check_flash_busy = true;
 		else if (!strcmp(argv[i], "--nic-rx-ring") && i + 1 < argc)
 			nic_rx_ring = atol(argv[++i]);
+		else if (!strcmp(argv[i], "--stale-flush") && i + 1 < argc) {
+			stale_flush = atoi(argv[++i]);
+			if (stale_flush < 1) {
+				fprintf(stderr, "rtlsim: --stale-flush N: every Nth flush, from 1 on (%s)\n", argv[i]);
+				return 1;
+			}
+		}
 		else if (!strcmp(argv[i], "--early-reset-hang"))
 			early_reset_hang = true;
 		else if (!strcmp(argv[i], "--no-early-reset-hang"))
@@ -343,7 +360,7 @@ int main(int argc, char **argv)
 				"[--powercut-after N] [--flash-ops FILE] [--rtl8238b-e8 N] [--rtl8238b-alt-arm] "
 				"[--rtl8238b-dump FILE] [--trace-pse] [--flash-timing] [--trace-reset] [--flash-secreg FILE] "
 				"[--control SOCKET [--map FILE] [--no-flash-timing] [--no-early-reset-hang]] [--check-flash-busy] [--cov FILE] "
-				"[--early-reset-hang --switch-init REG:MASK] [--nic-rx-ring BYTES]\n");
+				"[--early-reset-hang --switch-init REG:MASK] [--nic-rx-ring BYTES] [--stale-flush N]\n");
 			return 1;
 		}
 	}
@@ -410,6 +427,7 @@ int main(int argc, char **argv)
 		sys.switch_init_mask = switch_init_mask;
 		if (nic_rx_ring >= 0)
 			sys.nic().rx_ring_cap = unsigned(nic_rx_ring);
+		sys.tables().stale_flush = unsigned(stale_flush);
 		if (cov_file)
 			sys.cpu().cov = &cov_bits;
 		if (powercut_after >= 0)

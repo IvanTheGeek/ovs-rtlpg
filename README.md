@@ -199,6 +199,7 @@ links at the module's speed, whatever `--link` says.
 | `--nic-rx-ring BYTES` | how much the CPU port's receive ring holds (`--control`: 10240; else what the firmware programs) |
 | `--ofp PATH` | act as the OpenFlow controller of an OVS bridge on PATH |
 | `--ageing S` | how long a learned address stays, 0-65535 seconds (300) |
+| `--stale-flush N` | every Nth time that the firmware has the chip forget a port's addresses, it forgets those of the ports that its register had before, as an RTL8372 now and then does. A firmware that writes the ports first and then the go doesn't notice (never) |
 | `--sfp SLOT=FILE` | a module in an SFP cage, whose port has no link without one |
 | `--rtl8238b-e8 N`, `--rtl8238b-alt-arm`, `--rtl8238b-dump FILE` | a PoE board's controller: the chip type it reports, arming only by the firmware's other sequence, and a file for each image it takes |
 | `--control SOCKET` | a test drives the clock over a socket (below) |
@@ -331,9 +332,9 @@ for what they need, not for a time that should be enough.
   cable's other end can have. It takes a port down at its own end alone, too, by
   a copper module or by its MAC.
 - **`tests/chip`** asks the chip as a firmware would, without one: the VLAN and
-  address tables, which addresses go with a port's link, the flash's commands,
-  its random number, where the CPU's frames go, and what a chip reset leaves
-  behind.
+  address tables, which addresses go with a port's link and which by a flush,
+  also with `--stale-flush`, the flash's commands, its random number, where the
+  CPU's frames go, and what a chip reset leaves behind.
 - **`tests/multicast`** follows a stream to an IP multicast group in the table,
   one that isn't, and one with an entry for a single sender.
 - **`tests/cpu`** has small programs for the 8051: its timers, asleep and
