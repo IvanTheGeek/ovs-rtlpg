@@ -273,8 +273,9 @@ A busy machine makes the tests here slower, but doesn't make them fail: they wai
 for what they need, not for a time that should be enough.
 
 - **`tests/topo`** has `rtlswitch.py` read a topology: a board's module, the
-  cables' names, the switches' addresses, and the module that comes with what is
-  plugged into an SFP cage.
+  cables' names, both ends of a cable that is pulled, the switches' addresses,
+  and the module that comes with what is plugged into an SFP cage. And it checks
+  which Open vSwitch is started.
 - **`tests/isa`** builds each program with SDCC (small/medium/large/stack-auto)
   and compares rtlsim's output with the host build's.
 - **`tests/nic`** floods `--nic` with frames: the firmware's clock doesn't
