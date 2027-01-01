@@ -1,0 +1,23 @@
+{
+  "name": "sodola_sl902_swtg024as",
+  "comment": "Drafted by tools/mkboard.py from RTLPlayground machine/pcb/PCB_SWTG024AS_V2_1_1_19023.c (PCB_SWTG024AS_V2_1_0_19023.c).",
+  "model": "Sodola SL902-SWTG024AS",
+  "chip": "RTL8372",
+  "uuid": "0xd72e1b00",
+  "lot": "0x03000000",
+  "flash": {
+    "size": "512K",
+    "jedec": "ef40",
+    "comment": "from RTLPlayground's doc/supported_devices.md"
+  },
+  "factory_mac_at": "0x1FC000",
+  "reset_gpio": 48,
+  "ports": [
+    {"phys": 4, "front": "1"},
+    {"phys": 5, "front": "2"},
+    {"phys": 6, "front": "3"},
+    {"phys": 7, "front": "4"},
+    {"phys": 3, "front": "5", "sfp": {"slot": 1, "detect_gpio": 37, "los_gpio": null, "i2c": [41, 40], "module": null}},
+    {"phys": 8, "front": "6", "sfp": {"slot": 2, "detect_gpio": 38, "los_gpio": null, "i2c": [39, 40], "module": null}}
+  ]
+}

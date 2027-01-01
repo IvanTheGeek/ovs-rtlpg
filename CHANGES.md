@@ -49,6 +49,7 @@ none does, the fault is likely in this branch.
 | `tools/mkboard.py` reads RTLPlayground's `machine/machines.json` | `mkboard-registry` | [#3](https://github.com/sirmick/ovs-rtlpg/pull/3) |
 | Board files for 41 more machines; front ports 5 and 6 put right in ZOERAX_HG0402XG and HASIVO_S600W_4GT_2XGT_SE | `board-files`, on top of `mkboard-registry` | |
 | The flash size in a board file is the one on RTLPlayground's pages, where `tools/mkboard.py` reads it now; it was assumed to be 2 MB, which was wrong in 21 files. Ten of them have 512 KB, with which RTLPlayground's firmware can't be updated from its web page | `flash-sizes`, on top of `board-files` | |
+| Board files for the six machines RTLPlayground has added since | `board-files-2`, on top of `flash-sizes` | |
 | `--control`: a bad number is an `err` reply, and a client that goes away ends rtlsim with exit code 0 | `control-bad-number` | |
 | `--link` and test control's `link` name the best speed of a cable's other end, and with `10m-half` and `100m-half` one that has half duplex only; a board file's `"speed": "10g"` is a copper port with a 10G PHY | `phy-negotiation` | |
 | What `rtlswitch.py` and the switch VM have on an SFP cage's port comes with a module, and rtlsim says so if there is a cable in an empty cage | `sfp-link` | |

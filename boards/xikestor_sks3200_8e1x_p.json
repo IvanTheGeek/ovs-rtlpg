@@ -1,0 +1,29 @@
+{
+  "name": "xikestor_sks3200_8e1x_p",
+  "comment": "Drafted by tools/mkboard.py from RTLPlayground machine/pcb/PCB_AFG_SWTG118ANS_V1_2_17459.c.",
+  "model": "XikeStor SKS3200-8E1X-P",
+  "chip": "RTL8373",
+  "uuid": "0xf1a87500",
+  "lot": "0x75000000",
+  "flash": {
+    "size": "2M",
+    "jedec": "ef40",
+    "comment": "from RTLPlayground's doc/supported_devices.md"
+  },
+  "factory_mac_at": "0x1FC000",
+  "reset_gpio": 48,
+  "ports": [
+    {"phys": 0, "front": "1"},
+    {"phys": 1, "front": "2"},
+    {"phys": 2, "front": "3"},
+    {"phys": 3, "front": "4"},
+    {"phys": 4, "front": "5"},
+    {"phys": 5, "front": "6"},
+    {"phys": 6, "front": "7"},
+    {"phys": 7, "front": "8"},
+    {"phys": 8, "front": "9", "sfp": {"slot": 1, "detect_gpio": 30, "los_gpio": null, "i2c": [39, 40], "module": null}}
+  ],
+  "chips": [
+    {"type": "rtl8224", "comment": "the RTL8373 path's PHYs; not modelled yet"}
+  ]
+}

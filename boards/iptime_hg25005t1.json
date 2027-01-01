@@ -1,0 +1,21 @@
+{
+  "name": "iptime_hg25005t1",
+  "comment": "Drafted by tools/mkboard.py from RTLPlayground machine/pcb/HG25005T1.c.",
+  "model": "ipTIME HG25005T1",
+  "chip": "RTL8372",
+  "uuid": "0x81e79300",
+  "lot": "0x35000000",
+  "flash": {
+    "size": "2M",
+    "jedec": "ef40",
+    "comment": "from RTLPlayground's doc/supported_devices.md"
+  },
+  "ports": [
+    {"phys": 4, "front": "1"},
+    {"phys": 5, "front": "2"},
+    {"phys": 6, "front": "3"},
+    {"phys": 7, "front": "4"},
+    {"phys": 3, "front": "5"},
+    {"phys": 8, "front": "6", "sfp": {"slot": 1, "detect_gpio": 38, "los_gpio": null, "i2c": [39, 40], "module": null}}
+  ]
+}
