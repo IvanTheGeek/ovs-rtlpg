@@ -222,7 +222,8 @@ beside this checkout. They use this repository's simulator and libraries
   (`test_control.py`) and the early-reset hang model (`test_early_reset.py`).
 - **`tests/flash`** is the flash model's own test, on the host.
 - **`tests/chip`** asks the chip as a firmware would, without one: the VLAN and
-  address tables, the flash's commands, and where the CPU's frames go.
+  address tables, and that the flows follow them, the flash's commands, and
+  where the CPU's frames go.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 
