@@ -8,7 +8,8 @@
 //   32-bit word per VID (DATA_IN_A in, L2_DATA_OUT_A out). Type 4: the L2
 //   table, three words per entry (DATA_IN_A/B/C in, L2_DATA_OUT_A/B/C out),
 //   looked up by MAC+VID or walked by index (method in TBL_DATA_0 bits 15:14,
-//   clear in bit 18; found/index reported in TBL_DATA_0 bits 12:0).
+//   clear in bit 18, for a read by index as well; found/index reported in
+//   TBL_DATA_0 bits 12:0).
 //   The L2 table is 1024 buckets of 4 ways, an entry's index bucket << 2 |
 //   way (tables.cpp, l2_hash()): every entry has its own; a full bucket
 //   learns nothing more.
