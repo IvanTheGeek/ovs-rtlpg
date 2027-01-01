@@ -16,8 +16,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 IMAGE = b"\x00\x40" + b"\x00\x80\xfd"		# the header; nop, sjmp to the nop
 BAD = [("--flash-size 0", "power of two"), ("--link x=1g", "physical port"), ("--link =1g", "physical port"),
        ("--ageing 70000", "0-65535"), ("--ageing -1", "0-65535"), ("--ageing soon", "0-65535"),
-       ("--early-reset-hang", "--switch-init")]
-GOOD = ["--flash-size 1M", "--link 4=1g", "--ageing 65535", "--early-reset-hang --switch-init 632c:1f0000"]
+       ("--early-reset-hang", "--switch-init"), ("--stale-flush 0", "from 1 on"), ("--stale-flush often", "from 1 on")]
+GOOD = ["--flash-size 1M", "--link 4=1g", "--ageing 65535", "--early-reset-hang --switch-init 632c:1f0000", "--stale-flush 4"]
 failures = 0
 
 

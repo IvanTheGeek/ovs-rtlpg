@@ -79,6 +79,12 @@ public:
 	// command written while one is busy is dropped (reported, table-busy).
 	// 0: done at once, as it was.
 	unsigned busy_reads = 0;
+	// Every stale_flush'th flush takes the ports that L2_FLUSH_CTRL had before
+	// the write that starts it (--stale-flush; reported, stale-flush). An
+	// RTL8372 does that now and then when the ports and the execute bit come in
+	// one write: with spanning tree, in 15 of 57 tries, and in none of 187 with
+	// the ports written first. 0: never.
+	unsigned stale_flush = 0;
 	// A busy command done now (a chip reset lasts longer than any command).
 	void settle() { if (m_busy.on) table_done(); }
 	void set_counter(u8 port, u8 counter, u64 v) { m_counters[port & 15][counter & 63] = v; }
@@ -92,6 +98,7 @@ private:
 		u32 ctrl = 0, in[4] = {};
 	} m_busy;
 	void flush_exec(u32 ctrl);
+	u64 m_flushes = 0;
 	void stat_exec(u32 v);
 	void l2_out(const l2_entry *e, u16 idx);
 	l2_entry *l2_find(const u8 mac[6], u16 vid);

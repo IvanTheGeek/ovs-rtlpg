@@ -14,12 +14,16 @@ in tables.cpp of what was measured on a switch:
 - the walk by index gives the next entry, round the end, and method 3 has
   unicast ones only; a write by index replaces the entry that sits there;
 - an IP multicast group has a key of its own, and is cleared by its index;
+- a flush takes the addresses of its ports, static ones only when told to. With
+  --stale-flush N every Nth takes those of the ports that its register had
+  before, and says so, unless the ports were written first;
 - an RTL8224's SerDes command, which a firmware polls for, is done at once.
 """
 import sys
 from chip import Chip, check, results
 
 CTRL, METHOD, IN, OUT = 0x5cac, 0x5cb0, (0x5cb8, 0x5cbc, 0x5cc0), (0x5ccc, 0x5cd0, 0x5cd4)
+FLUSH, WHICH, GO = 0x53d4, 0x53dc, 1 << 16		# the ports; static ones, too; do it
 VLAN, L2, WRITE = 3 << 8, 4 << 8, 2		# TBL_CTRL: the table, a write; bit 0 executes
 BY_MAC, NEXT, NEXT_UNICAST, CLEAR = 0, 2 << 14, 3 << 14, 1 << 18
 HIT, MISS = 0x1000, 0x2000
@@ -53,6 +57,10 @@ class Tables(Chip):
     def l2(self):
         """The table as it is: {index: words}"""
         return {int(i, 16): tuple(int(w, 16) for w in ws) for i, *ws in (l.split() for l in self.block("table dump l2"))}
+
+    def said(self, kind):
+        """What the chip has found of this kind"""
+        return [text for _, k, text in self.checks() if k == kind]
 
 
 def vlans(rtlsim):
@@ -129,6 +137,41 @@ def groups(rtlsim):
         check(there == {ig: two} and c.l2() == {}, "cleared with another index it stays, with its own it is gone")
 
 
+class Flushed(Tables):
+    """Two ports with an address each. flushed() says whose are gone after these writes to the register"""
+    def flushed(self, *writes, which=0, static=0):
+        both = {4: entry(A, 1, 4, static=static), 6: entry(B, 1, 6, static=static)}
+        for w in both.values():
+            self.do(WRITE, BY_MAC, w)
+        self.write(WHICH, which)
+        for v in writes:
+            self.write(FLUSH, v)
+        there = self.l2().values()
+        return [p for p, w in both.items() if w not in there]
+
+
+def flushes(rtlsim):
+    four, six = 1 << 4, 1 << 6
+    with Flushed(rtlsim) as c:
+        got = [c.flushed(GO | p) for p in (four, six, four | six, 1 << 5, 0)]
+        check(got == [[4], [6], [4, 6], [], []] and c.read(FLUSH) == 0, f"a flush takes the addresses of its ports, and is done at once {got}")
+        got = [c.flushed(four | six), c.flushed(GO | four, static=1), c.flushed(GO | four, which=4, static=1)]
+        check(got == [[], [], [4]] and c.read(FLUSH) == four, f"the ports without the go: none; static ones stay, and go when told to {got}")
+        check(not c.said("stale-flush"), "each of these took the ports that it was for")
+    with Flushed(rtlsim, args=["--stale-flush", "1"]) as c:
+        got = [c.flushed(GO | p) for p in (four, six, six, four)]
+        check(got == [[], [4], [6], [6]] and c.read(FLUSH) == four, f"--stale-flush 1: each takes what the register had before, at first nothing {got}")
+        said = c.said("stale-flush")
+        check([t.split()[5] + t.split()[7] for t in said] == ["010000,", "040010,", "010040,"], f"and says so, if that is another port {said}")
+        got = [c.flushed(p, GO | p) for p in (six, four, four | six)]
+        check(got == [[6], [4], [4, 6]] and len(c.said("stale-flush")) == 3, f"with the ports written first each is right {got}")
+        c.powercut()
+        check(c.flushed(GO | four) == [] and len(c.said("stale-flush")) == 4, "the same after a power cut: the first takes nothing")
+    with Flushed(rtlsim, args=["--stale-flush", "3"]) as c:
+        got = [c.flushed(GO | p) for p in (four, six) * 4]
+        check(got == [[4], [6], [6], [6], [4], [4], [4], [6]], f"--stale-flush 3: the third and the sixth of eight are wrong {got}")
+
+
 def serdes(rtlsim):
     with Chip(rtlsim) as c:
         smi = ((0xc2, 0x03), (0xc3, 0xf8), (0xc4, 30 << 3))		# register 0x3f8 in MMD 30
@@ -139,4 +182,4 @@ def serdes(rtlsim):
 
 
 if __name__ == "__main__":
-    sys.exit(results("test_tables", vlans, addresses, by_index, groups, serdes))
+    sys.exit(results("test_tables", vlans, addresses, by_index, groups, flushes, serdes))

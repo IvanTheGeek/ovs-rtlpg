@@ -69,7 +69,11 @@ switch_tables::switch_tables(switch_core &core) : m_core(core), m_l2(L2_MAX)
 	});
 	m_core.on_write(L2_FLUSH_CTRL, [this](u32 v) {
 		if (v & FLUSH_EXEC) {
-			flush_exec(v);
+			u32 const before = m_core.reg(L2_FLUSH_CTRL);	// this write isn't in it yet
+			bool const stale = stale_flush && !(++m_flushes % stale_flush) && (v ^ before) & 0x3ff;
+			if (stale)
+				report("stale-flush", "table: a flush of ports %03x takes %03x, which L2_FLUSH_CTRL had before", v & 0x3ff, before & 0x3ff);
+			flush_exec(stale ? before : v);
 			return v & ~FLUSH_EXEC;
 		}
 		return v;

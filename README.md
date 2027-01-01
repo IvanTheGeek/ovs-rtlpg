@@ -141,6 +141,7 @@ bytes) answers on the cage's I2C bus. `tools/mksfp.py` writes one
 | `--nic-rx-ring BYTES` | how much the CPU port's receive ring holds (`--control`: 10240; else what the firmware programs) |
 | `--ofp PATH` | act as the OpenFlow controller of an OVS bridge on PATH |
 | `--ageing S` | how long a learned address stays, 0-65535 seconds (300) |
+| `--stale-flush N` | every Nth time that the firmware has the chip forget a port's addresses, it forgets those of the ports that its register had before, as an RTL8372 now and then does. A firmware that writes the ports first and then the go doesn't notice (never) |
 | `--sfp SLOT=FILE` | a module in an SFP cage |
 | `--rtl8238b-e8 N`, `--rtl8238b-alt-arm`, `--rtl8238b-dump FILE` | a PoE board's controller: the chip type it reports, arming only by the firmware's other sequence, and a file for each image it takes |
 | `--control SOCKET` | a test drives the clock over a socket (below) |
@@ -239,7 +240,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/options`** gives rtlsim options that can't be right.
 - **`tests/flash`** is the flash model's own test, on the host.
 - **`tests/chip`** asks the chip as a firmware would, without one: the VLAN and
-  address tables, the flash's commands, and where the CPU's frames go.
+  address tables, which addresses a flush takes, also with `--stale-flush`, the
+  flash's commands, and where the CPU's frames go.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 
