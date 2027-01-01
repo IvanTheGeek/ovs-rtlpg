@@ -62,6 +62,7 @@ none does, the fault is likely in this branch.
 | The switch VM's build doesn't fail at random on a Docker host with ZFS | `vm-root-size` | |
 | README: every option, and what rtlsim exits with | `readme-options`, on top of `options-say-so` | |
 | README: the firmware's default address | `readme-address` | |
+| README: what to install, a first command that stays at the prompt, and commands that RTLPlayground's own firmware has | `readme-first-try` | |
 | [doc/what-is-modelled.md](doc/what-is-modelled.md): every part of the chip, and how sure its model is | `doc-how-sure`, on top of `design-what-is-built` | |
 | DESIGN.md and doc/igmp-multicast.md say what is built, not what was planned | `design-what-is-built`, on top of `trap-reserved-frames` | |
 

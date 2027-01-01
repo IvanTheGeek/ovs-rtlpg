@@ -48,12 +48,27 @@ sure it is: measured on a switch, taken from the firmware, or assumed.
 
 ## Build and run
 
+On Debian 13, this is all that the simulator and its tools need. The second line
+is for a network (below) alone:
+
+    sudo apt install git make g++ python3
+    sudo apt install python3-yaml iproute2 iputils-ping ethtool openvswitch-switch
+
+Then:
+
     make -j                 # build/rtlsim
     make test -j            # ISA, banking and firmware-boot tests (needs SDCC)
 
-Boot a firmware image and drive its CLI over stdin/stdout:
+Boot a firmware image and type at its CLI, until `^C`:
 
-    build/rtlsim --image fw.bin
+    build/rtlsim --quiet --cycles 0 --image fw.bin
+
+Without `--cycles 0` it ends after 100 million machine cycles, about three
+seconds of the firmware's time, before its prompt. A script can send
+it commands. RTLPlayground's own firmware and one with the object model have
+different ones:
+
+    tools/simconsole.py fw.bin --cmd "port 1 show" --cmd l2
     tools/simconsole.py fw.bin --cmd "get port.1" --cmd "get state.l2"
 
 `fw.bin` is a full flash image (512 KiB / 1 / 2 MiB), the kind RTLPlayground's
@@ -90,7 +105,9 @@ For the full switch, rtlsim is the OpenFlow controller of an OVS bridge:
     tools/rtlswitch.py fw.bin --host 1=192.168.10.1/24 --host 2=192.168.10.3/24
     sudo ip netns exec rtl-sw0-1 ping 192.168.10.247
 
-`tools/rtlswitch.py` (needs sudo) builds a private OVS, makes every front port
+`tools/rtlswitch.py` needs sudo, at its end too, and can't ask for a password:
+if yours asks for one, start the tool itself with `sudo`. It builds a private
+OVS, makes every front port
 an OVS port, and gives each `--host FRONT=ADDR/LEN` its own network namespace
 (`rtl-sw0-FRONT`) with Linux on that port. `--port FRONT=IFACE` puts a real
 interface there instead; `eth0` is refused. `--flash FILE` keeps the switch's
