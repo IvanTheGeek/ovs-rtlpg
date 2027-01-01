@@ -6,9 +6,9 @@
   "uuid": "0x7fe24000",
   "lot": "0xd3000000",
   "flash": {
-    "size": "2M",
+    "size": "1M",
     "jedec": "ef40",
-    "comment": "assumed: the source doesn't say"
+    "comment": "from RTLPlayground's doc/supported_devices.md"
   },
   "ports": [
     {"phys": 4, "front": "1"},

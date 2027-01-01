@@ -8,7 +8,7 @@
   "flash": {
     "size": "2M",
     "jedec": "ef40",
-    "comment": "assumed: the source doesn't say"
+    "comment": "from RTLPlayground's doc/devices/S600P-4G-1XTG-1SX_V1.02.md"
   },
   "factory_mac_at": "0x1FC000",
   "reset_gpio": 54,
