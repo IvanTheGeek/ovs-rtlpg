@@ -6,6 +6,8 @@
 - Two switches on one board file that names a module: each gets a chip of its
   own, so the second has a copy of the file, and rtlsim finds the module
   from both.
+- A cable is pulled and put in again at both of its ends, whichever one it is
+  asked for by.
 - The cables of a switch with a name of 10 characters, the longest, have
   names of their own. One character more is refused: the names would be cut
   to the same 15.
@@ -16,6 +18,7 @@ import argparse, json, os, shutil, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(HERE, "../../tools")
 sys.path.insert(0, TOOLS)
+import rtlswitch
 from rtlswitch import Net, DEFAULT_BOARD
 
 IMAGE = b"\x00\x40" + b"\x00\x80\xfd"		# the header; nop, sjmp to the nop
@@ -56,6 +59,15 @@ def main():
         check(r.returncode == 2, f"switch {name}: rtlsim takes its board file, module and all{': ' + r.stderr.strip() if r.stderr else ''}")
     uuids = [lab.board["uuid"] for lab in n.labs.values()]
     check(len(set(uuids)) == 2, f"their chips are two: {', '.join(uuids)}")
+    shutil.rmtree(n.dir)
+
+    n, asked = net("a", "b", "c", links=[["a.1", "b.2"], ["b.1", "c.1"]]), []
+    rtlswitch.sudo = lambda *cmd, **kw: asked.append(cmd)
+    n.link("a.1", False)
+    n.link("b.2", True)
+    ends = [(n.labs[s].ns, n.cables[f"{s}.{f}"]) for s, f in ("a1", "b2")]
+    check(asked == [("ip", "netns", "exec", ns, "ip", "link", "set", dev, how) for how in ("down", "up") for ns, dev in ends],
+          f"a cable pulled at one end and put in at the other: {', '.join(' '.join(cmd[-2:]) for cmd in asked)}")
     shutil.rmtree(n.dir)
 
     ten = "ten-chars-"
