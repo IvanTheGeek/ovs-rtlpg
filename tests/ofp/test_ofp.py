@@ -99,6 +99,11 @@ class Switch:
         return (any(f[0] == LEARN and mac in f[2] and struct.pack("!II", IN_PORT, port) in f[2] for f in self.flows)
                 and any(f[0] == L2 and mac in f[2] for f in self.flows))
 
+    def until(self, cond):
+        end = time.monotonic() + 5
+        while not cond() and time.monotonic() < end:
+            self.sync()
+
 
 def connect(path):
     """The switch connects, as soon as rtlsim listens."""
@@ -135,6 +140,7 @@ def main():
 
             there, back = sw.frame(P, h2), sw.frame(Q, h2)
             sw.frame(P, h2)
+            sw.until(lambda: sw.known(h2, P))		# 5 ms later, as it had moved before
             sw.notice(there, DELETE)
             sw.notice(back, DELETE)
             check(sw.known(h2, P), "a host that moved to another port and back, the deletes told late: still known")

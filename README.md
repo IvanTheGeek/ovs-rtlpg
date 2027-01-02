@@ -152,8 +152,9 @@ bytes) answers on the cage's I2C bus. `tools/mksfp.py` writes one
 (`ovs-vsctl set-controller BR unix:PATH`, `fail_mode=secure`): OpenFlow port N
 is physical port N − 1, each port's link follows its OVS port, and rtlsim
 installs the flows the chip's state compiles to and recompiles on any change.
-Frames from unknown sources reach rtlsim once, to be learned into the chip's
-L2 table, so the firmware's `l2` command shows what OVS forwards by. Frames for
+Frames from unknown sources reach rtlsim once, and for a while all of those from
+an address that has moved, to be learned into the chip's L2 table, so the
+firmware's `l2` command shows what OVS forwards by. Frames for
 the CPU are packet-ins; the CPU's own frames go out as packet-outs. The bridge
 is normally set up by `tools/rtlswitch.py`, not by hand.
 
@@ -221,7 +222,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/flashbusy`** checks the rule that banked code doesn't run while
   the flash is busy, and **`tests/cov`** the coverage dump.
 - **`tests/ofp`** stands in for OVS on the OpenFlow connection: which hosts
-  stay learned when OVS connects anew.
+  stay learned when OVS connects anew, and where one is whose frames a loop
+  brings in at two ports at once.
 - **`tests/fw`** drives a firmware image through control mode
   (`test_control.py`) and the early-reset hang model (`test_early_reset.py`).
 - **`tests/flash`** is the flash model's own test, on the host.

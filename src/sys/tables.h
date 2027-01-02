@@ -32,6 +32,7 @@ public:
 		bool present = false;
 		u16 idx = 0;
 		u32 a = 0, b = 0, c = 0;
+		unsigned watch = 0;	// of how many more frames from it Open vSwitch is to tell (learn())
 	};
 	static constexpr int L2_MAX = 4096;
 
@@ -66,6 +67,13 @@ public:
 	int lookup(const u8 mac[6], u16 vid) const;
 	// Hardware learning: a dynamic entry for the source of a frame from
 	// `port`, unless a static one has the MAC. False if nothing changed.
+	// Open vSwitch tells only of a frame whose sender isn't known on its port.
+	// That is too little when a loop brings a frame in at a second port: it is
+	// there before the rules have the first, and passes by the old ones, but the
+	// address belongs where the last one came in. So once it has moved, each
+	// frame from it is told of, until this many in a row came in at one port, or
+	// at ports of one trunk group.
+	static constexpr unsigned WATCH = 100;
 	bool learn(const u8 mac[6], u16 vid, unsigned port);
 	// Ageing: drops the dynamic entry if it still says `port`.
 	bool age_out(const u8 mac[6], u16 vid, unsigned port);
@@ -76,8 +84,9 @@ public:
 	// and on an RTL8372. In Realtek's driver, bit 4 of L2_CTRL (0x5350,
 	// LINKDOWN_AGEOUT) turns it off; it was 0 on the RTL8372.
 	void flush(u16 mask, bool dynamic_only);
-	// Bumped by every change to the VLAN or L2 table.
-	u64 version = 0;
+	// Bumped by every change to the VLAN or L2 table; moves instead by one that
+	// can wait (fabric::update()): a watched address is at another port.
+	u64 version = 0, moves = 0;
 	// A table command that takes time (control mode's reg busy 5cac 1 <n>):
 	// after a write to TBL_CTRL with execute set, the next busy_reads reads
 	// of TBL_CTRL return execute still set, and the command is done at the

@@ -46,6 +46,7 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 			return;		// table 0 tags every frame it passes on
 		early e{port, u16(((f[14] << 8) | f[15]) & 0xfff), {}};
 		std::copy(f + 6, f + 12, e.mac.begin());
+		std::erase_if(m_early, [&](auto const &kept) { return kept.first.vid == e.vid && kept.first.mac == e.mac; });
 		if (!(m_sys.links() & trunk_ports(m_sys.core(), port))) {
 			auto const now = std::chrono::steady_clock::now();
 			m_early[e] = now + (now - m_sys.link_lost(port) < 100ms ? 250ms : 10000ms);
@@ -108,10 +109,16 @@ std::vector<u32> fabric::inputs() const
 void fabric::update()
 {
 	std::vector<u32> in = inputs();
-	if (in == m_last && m_sys.tables().version == m_version)
+	auto const &t = m_sys.tables();
+	auto const now = std::chrono::steady_clock::now();
+	if (t.moves != m_moves && !m_waits)
+		m_waits = now + 5ms;
+	if (in == m_last && t.version == m_version && !(m_waits && now >= *m_waits))
 		return;
 	m_last = std::move(in);
-	m_version = m_sys.tables().version;
+	m_version = t.version;
+	m_moves = t.moves;
+	m_waits.reset();
 	m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_sys.links(), m_cfg));
 	compiles++;
 }

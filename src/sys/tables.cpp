@@ -1,5 +1,6 @@
 // tables.cpp - see tables.h. Ported from RTLPlayground's test/hw_mock.c.
 #include "sys/tables.h"
+#include "sys/trunk.h"
 #include "sys/report.h"
 
 #include <algorithm>
@@ -125,18 +126,26 @@ bool switch_tables::learn(const u8 mac[6], u16 vid, unsigned p)
 	if (mac[0] & 1)
 		return false;
 	l2_entry *e = l2_find(mac, vid);
-	if (e && (is_static(*e) || port(*e) == p))
+	if (e && is_static(*e))
 		return false;
+	bool const watched = e && e->watch;
 	if (!e) {
 		e = l2_place(l2_hash(mac, vid));
 		if (!e)
 			return false;		// its bucket full: the frame is flooded
+	} else if (!(trunk_ports(m_core, p) >> port(*e) & 1))
+		e->watch = WATCH;
+	else {
+		if (watched && !--e->watch)
+			version++;		// its flow needn't tell any more
+		if (port(*e) == p)
+			return false;
 	}
 	e->present = true;
 	e->a = (u32(mac[2]) << 24) | (mac[3] << 16) | (mac[4] << 8) | mac[5];
 	e->b = ((p & 3u) << 30) | (1u << 29) | (u32(vid & 0xfff) << 16) | (mac[0] << 8) | mac[1];
 	e->c = (7u << 2) | (p >> 2);
-	version++;
+	++(watched ? moves : version);
 	return true;
 }
 
@@ -153,8 +162,10 @@ bool switch_tables::age_out(const u8 mac[6], u16 vid, unsigned p)
 switch_tables::l2_entry *switch_tables::l2_free()
 {
 	for (auto &e : m_l2)
-		if (!e.present)
+		if (!e.present) {
+			e.watch = 0;
 			return &e;
+		}
 	return nullptr;
 }
 

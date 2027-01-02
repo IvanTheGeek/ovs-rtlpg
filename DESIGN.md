@@ -143,7 +143,7 @@ Built (phase 4, Fabric I):
 | Table | Job | From |
 |---|---|---|
 | 0 classify | BPDUs, LACP and LLDP as the chip is told (`src/sys/rma.h`): a trapped one → the CPU alone, as it came in, a dropped one nowhere; a port that isn't forwarding takes in BPDUs only; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RMA*_CONF`, `MSTP_STATES`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
-| 1 learn | (VID, src MAC) known on this in_port → on; else also a copy to the controller | L2 table |
+| 1 learn | (VID, src MAC) known on this in_port → on; else, or if that address has just moved, also a copy to the controller | L2 table |
 | 2 L2 | trapped IGMP → the CPU alone, as the frame came in; known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, L2 table, untag mask |
 | 3 flood | the VLAN's members the isolation mask allows: tagged ones and the CPU first, then `pop_vlan` and the untagged ones | VLAN table |
 
@@ -158,6 +158,15 @@ So the firmware's `l2` command, which reads the L2 table through `TBL_CTRL`,
 shows exactly what OVS forwards by, with no conversion from flow dumps. The cost
 is the first frame of every new source going through the controller. The CPU's
 own frames get the same lookup in the NIC model, against the same tables.
+
+An address that moves costs more. A loop brings a frame in at a second port
+within microseconds, when OVS has no new flows yet: known on one of the two
+ports, the address would be taken to the other, and a broadcast later back. The
+chip has it where the last frame came in, always. So once an address has moved,
+its flow has the controller told of each frame, until 100 in a row came in at one
+port. And when it moves again, the flows follow 5 ms later: by then a loop has
+mostly brought it back. Without that, a broadcast storm would be a new set of
+flows for every frame.
 
 **A trunk group (LAG) is one port** (`src/sys/trunk.h`, from `TRK_MBR_CTRL`).
 Wherever the flows send a frame to one, OVS picks the member: its `bundle`
