@@ -12,8 +12,8 @@
 //
 // tools/mkboard.py drafts one from RTLPlayground's machine sources; boards/
 // has a draft for every machine there. Fields rtlsim doesn't use yet
-// ("model", "factory_mac_at", "reset_gpio", "chips" but an "rtl8238b") are
-// ignored.
+// ("model", "factory_mac_at", "reset_gpio") are ignored. Of "chips" it knows an
+// "rtl8238b", and an "rtl8224" by the pin that resets it, its "reset_gpio".
 //
 // "i2c" is [SDA pin, SCL pin], as RTLPlayground's machine files give them
 // (I2CBUS() in machine/machine_defs.h); the SDA pin picks the bus. A
@@ -66,6 +66,7 @@ struct board {
 	std::vector<board_port> ports;
 	std::vector<board_sfp> sfp;
 	board_pse pse;
+	u8 rtl8224_reset = NO_GPIO;	// low: resets the RTL8224 (NO_GPIO: not wired, or not known)
 
 	const board_sfp *cage(unsigned slot) const
 	{

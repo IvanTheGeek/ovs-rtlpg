@@ -76,6 +76,8 @@ board load_board(const std::string &path)
 		b.jedec_type = id;
 	}
 	for (auto &c : j["chips"].a) {
+		if (c["type"].s == "rtl8224")
+			b.rtl8224_reset = c["reset_gpio"].num(board::NO_GPIO);
 		if (c["type"].s != "rtl8238b")
 			continue;
 		const json &i2c = c["i2c"];

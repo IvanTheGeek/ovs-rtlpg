@@ -134,6 +134,8 @@ traced. Registers that need behaviour get a handler:
   and xdata persist, and so does a PHY in another chip. A copper port has its
   link until the firmware switches its PHY off and on again, as it does at its
   start.
+- **An RTL8224's reset** (a GPIO pin, if the board file names it): its four PHYs
+  are as at power-on again, and have no link while the pin is low.
 - **Random number** (`RAND_NUM*`): 48 bits, new ones when bit 3 of `RLDP_RLPP`
   asks for them. The seconds counter.
 
@@ -464,8 +466,9 @@ with less than 1 MB. The UUID and lot come from the machine name, so boards
 don't share a MAC. `boards/` has a draft for each machine. rtlsim reads
 `chip`, `revision`, `uuid`, `lot`, `flash`, `ports` with `phys`, `front`,
 `sfp` and `speed` (`10g` for a copper port with a 10G PHY; the others do
-2.5G), and of `chips` the RTL8238B (a stub, `src/sys/rtl8238b.h`); an RTL8224
-isn't modelled. The bench board (`swgt024_v2_0_unmanaged`) is also built in.
+2.5G), and of `chips` the RTL8238B (a stub, `src/sys/rtl8238b.h`) and the pin
+that resets an RTL8224 (`reset_gpio`). The bench board
+(`swgt024_v2_0_unmanaged`) is also built in.
 `--sfp SLOT=EEPROM.bin` inserts a module (`tools/mksfp.py` writes one).
 
 ### Topology file (tests, several switches)

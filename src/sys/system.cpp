@@ -32,7 +32,7 @@ static constexpr u16 MAC_FORCE = 0x6344;
 static constexpr bool forces_down(u32 v) { return (v & 3) == 1; }
 // The PHYs in the switch chip itself. An RTL8373's ports 0 to 3 have theirs in
 // an RTL8224, and on any board 3 and 8 can have one in a chip of its own.
-static constexpr u16 OWN_PHYS = 0x0f0;
+static constexpr u16 OWN_PHYS = 0x0f0, RTL8224_PHYS = 0x00f;
 
 rtl837x_system::rtl837x_system(std::unique_ptr<flash_controller> flash, const board &b)
 	: m_cpu(125000000), m_flash(std::move(flash)), m_board(b),
@@ -65,6 +65,8 @@ rtl837x_system::rtl837x_system(std::unique_ptr<flash_controller> flash, const bo
 	m_core.written = [this](u16 a, u32 v) {	// early_reset_hang: the write that ends the switch init
 		if (switch_init_mask && a == switch_init_reg && (v & switch_init_mask) == switch_init_mask)
 			m_switch_init = true;
+		if (a >= 0x3c && a <= 0x50)	// a GPIO pin's level or direction
+			rtl8224_pin();
 	};
 	m_flash->now = [this]() { return m_cpu.cycles_total; };
 	m_flash->on_busy = [this]() {
@@ -185,7 +187,7 @@ u8 rtl837x_system::offer(u8 p) const
 void rtl837x_system::negotiate(u8 p)
 {
 	u16 const an = m_core.phy(p, 7, 0), control = m_core.phy(p, 31, 0xa400);
-	bool const off = (control | m_core.phy(p, 31, 0xa610)) & 0x0800, on = !off && (an & control & 0x1000);
+	bool const off = (control | m_core.phy(p, 31, 0xa610)) & 0x0800 || m_held_phys >> p & 1, on = !off && (an & control & 0x1000);
 	bool const anew = on && (((an | control) & 0x0200) || !(m_negotiating >> p & 1));
 	m_core.set_phy(p, 7, 0, an & ~0x0200);
 	m_core.set_phy(p, 31, 0xa400, control & ~0x0200);
@@ -317,6 +319,25 @@ void rtl837x_system::model_gpio()
 			return (m_core.reg(out) & d) | (ext & ~d);
 		});
 	}
+}
+
+// An RTL8224 is in reset while a pin of its own is low. The firmware pulls that
+// down for a moment as it starts, if its machine file names the pin
+// (RTLPlayground's hardware_reset_external_phys()): with that an RTL8224 had
+// forgotten after a restart what a port was told to offer, and without it had
+// not (its pull request 1185). The four ports have no link meanwhile, and begin
+// anew. On a real switch the chip takes a while to answer again; not here.
+void rtl837x_system::rtl8224_pin()
+{
+	u8 const pin = m_board.rtl8224_reset;
+	if (pin > 63)
+		return;
+	u16 const out = pin < 32 ? 0x3c : 0x40, dir = pin < 32 ? 0x4c : 0x50;
+	bool const low = m_core.reg(dir) & ~m_core.reg(out) & 1u << (pin & 31);
+	if (low == (m_held_phys != 0))
+		return;
+	m_held_phys = low ? RTL8224_PHYS : 0;
+	reset_phys(RTL8224_PHYS);
 }
 
 // The PoE controller on two GPIO pins, open drain: a pin is low while it is
@@ -793,8 +814,8 @@ bool rtl837x_system::at_halt()
 // offer they had wasn't read. What stays is the flash and its controller, xdata,
 // and a copper port's link: that switch still had one 0.8 s after a reset, and
 // lost it as the firmware switched the PHY off for a moment. An SFP cage's goes
-// at once. A PHY in another chip stays as it was set: an RTL8224's did, beside
-// an RTL8373 (RTLPlayground's pull request 1185).
+// at once. A PHY in another chip stays as it was set: an RTL8224's did, which
+// has a reset of its own (rtl8224_pin()).
 void rtl837x_system::chip_reset()
 {
 	u16 const pc = m_cpu.pc();
@@ -806,6 +827,7 @@ void rtl837x_system::chip_reset()
 		force_mac(p, 0);
 	reset_phys(OWN_PHYS);
 	m_core.restart();
+	rtl8224_pin();			// an input again, and up
 	m_tables.restart();
 	m_tables.clear_counters();
 	if (m_pse)
