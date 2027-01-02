@@ -221,6 +221,9 @@ input, 4 on a finding of `--check-banks`, 5 on a power cut, 6 on one of
 `--check-flash-busy`, and 7 when a reset hung the chip. The head of
 `src/main.cpp` has more on each option.
 
+Where rtlsim is to listen (`--nic`, `--ofp`, `--control`), the socket that an
+earlier run has left makes room. Any other file stays, and rtlsim doesn't start.
+
 `--ofp PATH` makes rtlsim the controller of an OVS bridge
 (`ovs-vsctl set-controller BR unix:PATH`, `fail_mode=secure`): OpenFlow port N
 is physical port N − 1, each port's link follows its OVS port, and rtlsim
@@ -281,7 +284,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, control mode's requests, flash busy, coverage, the flash model, what a chip reset leaves behind, the port counters, loop detection, BPDUs, LACP and LLDP, spanning tree's port states, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, its random number, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, control mode's requests, the sockets' paths, flash busy, coverage, the flash model, what a chip reset leaves behind, the port counters, loop detection, BPDUs, LACP and LLDP, spanning tree's port states, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, its random number, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -304,7 +307,8 @@ for what they need, not for a time that should be enough.
 - **`tests/bank`** exercises code and constants in BANK1-3 called across banks.
 - **`tests/ctl`** asks for each of control mode's requests, in each of its
   forms, and makes a client's mistakes: wrong requests, a bad number, a client
-  that goes away.
+  that goes away. And it gives rtlsim a socket's path where there is a file
+  already.
 - **`tests/flashbusy`** checks the rule that banked code doesn't run while
   the flash is busy, and **`tests/cov`** the coverage dump.
 - **`tests/counters`** has a port's counters read as a firmware reads them,
