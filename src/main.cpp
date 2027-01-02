@@ -2,7 +2,7 @@
 // from stdin (so a test harness can drive the CLI over pipes).
 //
 //   rtlsim [--image fw.bin] [--flash state.bin] [--flash-size 512K] [--cycles N] [--trace]
-//          [--trace-sfr] [--trace-reg] [--trace-flash] [--quiet] [--stats]
+//          [--trace-sfr] [--trace-reg] [--trace-flash] [--quiet] [--stats] [--cable P=HERE,THERE]
 //          [--nic PATH --nic-port N] [--trace-nic] [--realtime|--no-realtime]
 //          [--sfp SLOT=EEPROM.bin] [--trace-i2c] [--ofp PATH] [--trace-of] [--board FILE]
 //          [--print-flows] [--ageing S] [--powercut-after N] [--flash-ops FILE]
@@ -22,6 +22,14 @@
 // the best that its other end can do (sys/system.h set_link()): a copper port
 // links at what both ends offer, and an SFP cage's at SPEED alone. "up" is a
 // cable whose other end does up to 1G, or for a cage what its module does.
+//
+// --cable P=HERE,THERE (repeatable): the other end of this port's cable is a
+// port of another rtlsim, or another one of this. Each tells the other what it
+// offers, through two UNIX sockets (net/cable.h): this end has the one at HERE,
+// that one the one at THERE, and is given the same two the other way round. So a
+// port that the firmware sets to 100M has its other end at 100M, too. Until that
+// end has said something, and with no such option, --link's speed holds. The
+// cable itself is --link's or Open vSwitch's, as ever, and so are the frames.
 //
 // --nic PATH --nic-port N wires physical port N straight to the CPU port,
 // through a UNIX stream socket at PATH in QEMU -netdev stream framing (see
@@ -125,6 +133,7 @@
 // reset hung the chip (--early-reset-hang).
 #include "sys/system.h"
 #include "ctl/control.h"
+#include "net/cable.h"
 #include "net/stream.h"
 #include "net/openflow.h"
 #include "fabric/fabric.h"
@@ -134,6 +143,7 @@
 #include <strings.h>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <poll.h>
 #include <signal.h>
 #include <unistd.h>
@@ -167,6 +177,17 @@ static bool parse_link(const char *s, unsigned *port, int *speed)
 			return *port < 10;
 		}
 	return false;
+}
+
+// --cable P=HERE,THERE: a port and its two sockets. Each port once.
+static bool parse_cable(const char *s, std::map<unsigned, std::pair<std::string, std::string>> *cables)
+{
+	char *end;
+	unsigned long const port = strtoul(s, &end, 10);
+	const char *comma = strchr(s, ',');
+	if (end == s || *end != '=' || port > 9 || !comma || comma == end + 1 || !comma[1])
+		return false;
+	return cables->try_emplace(unsigned(port), std::string(end + 1, size_t(comma - end - 1)), comma + 1).second;
 }
 
 static u32 parse_size(const char *s)
@@ -218,6 +239,7 @@ int main(int argc, char **argv)
 	coverage cov_bits;
 	std::vector<std::pair<unsigned, std::string>> sfps;
 	std::vector<std::pair<unsigned, int>> links;
+	std::map<unsigned, std::pair<std::string, std::string>> cables;
 	long long cycles = 100000000;
 	u32 flash_size = 0x80000;
 	bool trace = false, trace_sfr = false, trace_reg = false, trace_flash = false, quiet = false, stats = false;
@@ -234,6 +256,11 @@ int main(int argc, char **argv)
 				return 1;
 			}
 			links.emplace_back(p, sp);
+		} else if (!strcmp(argv[i], "--cable") && i + 1 < argc) {
+			if (!parse_cable(argv[++i], &cables)) {
+				fprintf(stderr, "rtlsim: --cable P=HERE,THERE (physical port 0-9, each once, and two sockets)\n");
+				return 1;
+			}
 		} else if (!strcmp(argv[i], "--nic") && i + 1 < argc)
 			nic_path = argv[++i];
 		else if (!strcmp(argv[i], "--nic-port") && i + 1 < argc)
@@ -327,7 +354,7 @@ int main(int argc, char **argv)
 			cov_file = argv[++i];
 		else {
 			fprintf(stderr, "usage: rtlsim [--image fw.bin] [--flash state.bin] [--flash-size 512K] [--cycles N] [--trace] "
-				"[--trace-sfr] [--trace-reg] [--trace-flash] [--link P=SPEED] [--check-banks MAP] [--quiet] [--stats] "
+				"[--trace-sfr] [--trace-reg] [--trace-flash] [--link P=SPEED] [--cable P=HERE,THERE] [--check-banks MAP] [--quiet] [--stats] "
 				"[--nic PATH --nic-port N] [--trace-nic] [--realtime|--no-realtime] [--sfp SLOT=EEPROM.bin] [--trace-i2c] "
 				"[--ofp PATH] [--trace-of] [--board FILE] [--print-flows] [--ageing S] "
 				"[--powercut-after N] [--flash-ops FILE] [--rtl8238b-e8 N] [--rtl8238b-alt-arm] "
@@ -437,8 +464,8 @@ int main(int argc, char **argv)
 	if (!sysp)
 		return 1;
 	if (control.path) {
-		if (nic_path || ofp_path || powercut_after >= 0) {
-			fprintf(stderr, "rtlsim: --control takes no --nic, --ofp or --powercut-after\n");
+		if (nic_path || ofp_path || !cables.empty() || powercut_after >= 0) {
+			fprintf(stderr, "rtlsim: --control takes no --nic, --ofp, --cable or --powercut-after\n");
 			return 1;
 		}
 		if (check_map) {
@@ -456,11 +483,14 @@ int main(int argc, char **argv)
 	rtl837x_system &sys = *sysp;
 	std::unique_ptr<stream_port> wire;
 	std::unique_ptr<of_controller> ofp;
+	std::map<unsigned, std::unique_ptr<cable_end>> ends;
 	try {
 		if (nic_path)
 			wire = std::make_unique<stream_port>(nic_path);
 		if (ofp_path)
 			ofp = std::make_unique<of_controller>(ofp_path);
+		for (auto &[port, sockets] : cables)
+			ends[port] = std::make_unique<cable_end>(sockets.first, sockets.second);
 	} catch (const std::exception &e) {
 		fprintf(stderr, "rtlsim: %s\n", e.what());
 		return 1;
@@ -490,6 +520,10 @@ int main(int argc, char **argv)
 		else if (!sys.module_fits(c.phys))
 			fprintf(stderr, "rtlsim: port %u is SFP cage %u's, whose module is made for another speed than --link has: no link unless the firmware sets the port to that one\n", c.phys, c.slot);
 	}
+	sys.began = [&](unsigned p) {
+		if (auto const e = ends.find(p); e != ends.end())
+			e->second->begin();
+	};
 	// A port that the firmware switches off is down for its peer, too, and so is
 	// one that it sets to a speed that the peer doesn't have. Not so with a copper
 	// module in an SFP cage, or a link that the MAC forces down (ends_down()).
@@ -548,6 +582,8 @@ int main(int argc, char **argv)
 		done += slice;
 		if (stdin_open && sys.uart_idle())
 			stdin_open = pump_stdin(sys);
+		for (auto &e : ends)
+			e.second->poll([&] { return sys.offers(e.first); }, [&](u8 offers, bool begins) { sys.other_offers(e.first, offers, begins); });
 		if (wire)
 			wire->poll([&](const u8 *f, size_t n) {
 				if (sys.link(nic_port) != rtl837x_system::LINK_DOWN)

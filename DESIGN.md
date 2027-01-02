@@ -284,6 +284,14 @@ at its own end alone, behind a copper module or by its MAC (`sys/system.cpp`
 passes nothing, in or out (`OFPPC_NO_RECV`, `OFPPC_NO_FWD`; and a flow in table 0
 drops spanning tree's frames, which OVS would let in all the same).
 
+What a port offers to its peer has no place in OpenFlow. Two rtlsims on one cable
+tell each other themselves (`--cable`, `src/net/cable.h`): a datagram to the other
+end's socket whenever the firmware has the port begin to negotiate, or switches it
+off, and that end answers with what it offers. From then on each goes by that and
+not by `--link`. If they have nothing in common, both ports stay up on their
+bridges and pass nothing: each end knows by itself that it has no link, so the
+carrier has only to say whether the cable is in.
+
 **Datapath is an option** (`--datapath netdev|system`). The controller doesn't
 depend on it: flows, `learn()`, groups, meters, packet-in/out behave the same.
 `netdev` (userspace) needs no kernel module or privileges, for CI and
@@ -369,11 +377,11 @@ hosts:
 ```
 Built (`tools/rtlswitch.py --topo`, `Net`): switches (image, board, flash,
 ip, extra args), links and hosts (ip, vlan); not yet the VM peer. Each
-switch keeps its own namespace and OVS, so a cable is a veth pair rather
-than a patch port: one end is a port of each bridge, and pulling it (`ip
-link set END down`) takes the carrier from both sides, as a real cable
-does. With no STP in the fabric yet (phase 5), a loop in the topology
-floods forever.
+switch keeps its own namespace and OVS, so a cable is a veth pair rather than a
+patch port: one end is a port of each bridge, and pulling it
+(`ip link set END down`) takes the carrier from both sides, as a real cable
+does. Its two ends tell each other what they offer (`--cable`). With no STP in
+the fabric yet (phase 5), a loop in the topology floods forever.
 
 ## Testing
 

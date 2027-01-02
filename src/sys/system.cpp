@@ -181,6 +181,7 @@ void rtl837x_system::negotiate(u8 p)
 	if (!off && !anew)
 		return;
 	relink(p, [&] { m_offer[p] = off ? 0 : offer(p); });
+	begin(p);
 }
 
 // Makes a change by which a port may lose its link or get one, and tells whom it
@@ -349,7 +350,7 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 	bool const was = link(phys_port) != LINK_DOWN;
 	m_link[phys_port] = speed;
 	model_los();
-	if (speed != LINK_DOWN)
+	if (speed != LINK_DOWN && !(m_told >> phys_port & 1))
 		m_other[phys_port] = !(m_cages >> phys_port & 1) ? UP_TO[speed & 7] & (speed & HALF ? HALVES : 0xff)
 			: speed == UNSAID ? 0 : ONLY[speed & 7];
 	if (m_copper >> phys_port & 1)
@@ -373,8 +374,37 @@ int rtl837x_system::link(unsigned p) const
 int rtl837x_system::ends_down(unsigned p) const
 {
 	if (!(offered(p) & other_end(p)))
-		return m_rj45 >> p & 1 ? 1 : 2;
+		return (m_rj45 | m_told) >> p & 1 ? 1 : 2;
 	return forces_down(m_core.reg(MAC_FORCE + 4 * p));
+}
+
+// What the port's PHY or SerDes has at its other side. For a copper module in a
+// cage that is the module itself, at the speed it is made for. If its own PHY
+// has nothing in common with the cable's other end it gives the port no link:
+// assumed, as none was seen without one.
+u8 rtl837x_system::other_end(unsigned p) const
+{
+	if (m_rj45 >> p & 1)
+		return !(m_told >> p & 1) || m_other[p] & offers(p) ? m_module[p] : 0;
+	return m_other[p] || m_told >> p & 1 ? m_other[p] : m_module[p];
+}
+
+// What the cable's other end hears. A copper module's PHY offers all up to the
+// speed it is made for, and with the port's SerDes off as well: the computer
+// behind one kept its link then.
+u8 rtl837x_system::offers(unsigned p) const
+{
+	return m_rj45 >> p & 1 ? u8(2 * std::bit_floor(unsigned(m_module[p])) - 1) : offered(p);
+}
+
+void rtl837x_system::other_offers(unsigned p, u8 offers, bool begins)
+{
+	if (!begins && m_told >> p & 1 && m_other[p] == offers)
+		return;			// an answer that is no news
+	relink(p, [&] {
+		m_told |= 1u << p;
+		m_other[p] = offers;
+	});
 }
 
 u16 rtl837x_system::deaf() const
@@ -452,8 +482,11 @@ void rtl837x_system::model_cages()
 	m_core.on_write(SDS_MODES, [this](u32 v) {
 		for (auto &c : m_board.sfp) {
 			u32 const mode = SDS_MODE << sds_shift(c.phys), old = m_core.reg(SDS_MODES);
-			if ((old ^ v) & mode)
-				relink(c.phys, [&] { m_core.set_reg(SDS_MODES, (old & ~mode) | (v & mode)); });
+			if (!((old ^ v) & mode))
+				continue;
+			relink(c.phys, [&] { m_core.set_reg(SDS_MODES, (old & ~mode) | (v & mode)); });
+			if (!(m_rj45 >> c.phys & 1))
+				begin(c.phys);
 		}
 		return v;
 	});

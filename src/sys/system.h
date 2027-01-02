@@ -64,8 +64,9 @@ public:
 	// ends_down(): at how many of the cable's ends there is no link because of
 	// the port itself, whatever the cable. 2: its PHY is off, or it offers
 	// nothing that the other end has, or its cage is off. 1, its own alone: the
-	// same with a copper module, or its MAC forces the link down. phy_switched is
-	// told of a change.
+	// same with a copper module, or its MAC forces the link down. Also 1 if the
+	// other end has told what it offers (other_offers()): it knows by itself
+	// that it has no link. phy_switched is told of a change.
 	static constexpr int LINK_DOWN = -1, HALF = 8, UNSAID = 16 | 2;
 	void set_link(unsigned phys_port, int speed);
 	int link(unsigned phys_port) const;
@@ -75,6 +76,14 @@ public:
 	std::function<void(unsigned phys_port)> phy_switched;
 	// Whether a cage's module is made for the speed of its cable's other end
 	bool module_fits(unsigned phys_port) const { return m_module[phys_port] & other_end(phys_port); }
+	// The cable's other end, if it is another simulated switch's port (net/cable.h),
+	// tells what it offers, and that holds from then on, whatever set_link() says.
+	// begins: it begins to negotiate, so the link goes, and is back if the two
+	// have something in common. offers() is what it hears of this end. began
+	// is told whenever this end begins to, with whatever it offers, or stops.
+	void other_offers(unsigned phys_port, u8 offers, bool begins);
+	u8 offers(unsigned phys_port) const;
+	std::function<void(unsigned phys_port)> began;
 
 	// What drives a GPIO input pin (0-63) from outside; pins nobody drives
 	// read 1 (pulled up), so an empty SFP cage reads "no module".
@@ -202,10 +211,12 @@ private:
 	u16 m_negotiating = 0;		// ... those that are on, and negotiate
 	u8 m_offer[10] = {};		// what each offers since it last began to, and
 	u8 m_other[10] = {};		// what the cable's other end does: a bit each (OFFERS), for a cage's 0 if nobody said
+	u16 m_told = 0;			// ports where that end said so itself
 	u8 offered(unsigned phys_port) const;
-	u8 other_end(unsigned phys_port) const { return m_other[phys_port] && !(m_rj45 >> phys_port & 1) ? m_other[phys_port] : m_module[phys_port]; }
+	u8 other_end(unsigned phys_port) const;
 	u8 offer(u8 phy) const;
 	void negotiate(u8 phy);
+	void begin(unsigned phys_port) { if (began) began(phys_port); }
 	void phy_status(u8 phy);
 	void link_changed(unsigned phys_port);
 	void relink(unsigned phys_port, const std::function<void()> &change);

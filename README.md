@@ -95,7 +95,10 @@ DESIGN.md; the format is documented in `tools/rtlswitch.py`), each on its own
 namespace and OVS, with a veth pair for every cable between front ports and
 Linux hosts on the ports they name. The consoles share the terminal, each line
 behind its switch's name; `NAME CMD` goes to one switch's CLI, and
-`link a.4 down|up` pulls or replugs a cable, which both firmwares see.
+`link a.4 down|up` pulls or replugs a cable, which both firmwares see. The two
+switches on a cable tell each other what their ports offer (`--cable`), so they
+link as real ones do: copper ports at 2.5G, and at 100M at both ends once one of
+them is set to that.
 
 ## As a VM
 
@@ -134,9 +137,10 @@ leaves the SerDes off, as both are out of reset, or sets it to another speed
 than the cable's other end has; and then what is there has none either. The
 other end has the speed that the module is made for, unless `--link` gives it
 another: with `--link 8=1g` and a 10G module there is a link once the firmware
-is told to set the port to 1G. Two simulated switches don't tell each other what
-they are set to, so each needs that option then. With a copper module the port
-links at the module's speed, whatever `--link` says.
+is told to set the port to 1G. Two simulated switches on one cable go by each
+other instead (`--cable`): with 10G modules, they link at 1G once both are set to
+that. With a copper module the port links at the module's speed, whatever
+`--link` says.
 
 ## Options
 
@@ -150,6 +154,7 @@ links at the module's speed, whatever `--link` says.
 | `--image FW` | initial flash contents (or the whole of it, in memory) |
 | `--cycles N` | run N machine cycles, or `0` for no limit |
 | `--link P=SPEED` | plug a cable into physical port P, whose other end does up to SPEED (`10m` `100m` `1g` `2g5` `5g` `10g`; `10m-half` `100m-half` only half duplex; `up` if that doesn't matter; `down`). A copper port links at the best that both ends offer, and the firmware sets what the port does; an SFP cage's links with a module in it (`--sfp`) that the firmware has set up, and at SPEED alone, or with `up` at the module's |
+| `--cable P=HERE,THERE` | the cable in physical port P goes to a port of another rtlsim, or to another one of this. Its two ends tell each other what they offer: this one has a socket at HERE, the other one at THERE, and there the option has the two paths the other way round. `--link`'s speed counts until that end has said something. Whether the cable is in still comes from `--link` or Open vSwitch |
 | `--nic PATH --nic-port N` | wire physical port N to the CPU over a socket |
 | `--ofp PATH` | act as the OpenFlow controller of an OVS bridge on PATH |
 | `--sfp SLOT=FILE` | a module in an SFP cage, whose port has no link without one |
@@ -161,8 +166,9 @@ links at the module's speed, whatever `--link` says.
 | `--stats`, `--quiet` | summary counters; suppress the "unmodelled" log |
 | `--cov FILE` | write which instructions ran, for `tools/cov_report.py` |
 
-Where rtlsim is to listen (`--nic`, `--ofp`, `--control`), the socket that an
-earlier run has left makes room. Any other file stays, and rtlsim doesn't start.
+Where rtlsim is to listen (`--nic`, `--ofp`, `--control`, `--cable`), the socket
+that an earlier run has left makes room. Any other file stays, and rtlsim doesn't
+start.
 
 `--ofp PATH` makes rtlsim the controller of an OVS bridge
 (`ovs-vsctl set-controller BR unix:PATH`, `fail_mode=secure`): OpenFlow port N
@@ -232,7 +238,7 @@ beside this checkout. They use this repository's simulator and libraries
 (`build/rtlsim`, `boards/`, `tools/` with `simconsole.py` and `rtlswitch.py`, `tests/rtlsim_ctl.py`).
 
 - **`tests/topo`** has `rtlswitch.py` read a topology: a board's module, and
-  the cables' names.
+  the cables' names and sockets.
 - **`tests/isa`** builds each program with SDCC (small/medium/large/stack-auto)
   and compares rtlsim's output with the host build's.
 - **`tests/bank`** exercises code and constants in BANK1-3 called across banks.
@@ -247,7 +253,8 @@ beside this checkout. They use this repository's simulator and libraries
   sets the speed and duplex that a port offers to the other end; and does the
   same with an SFP cage's module and SerDes, and each speed that these and the
   cable's other end can have. It takes a port down at its own end alone, too, by
-  a copper module or by its MAC.
+  a copper module or by its MAC. And it has the two ends of a cable tell each
+  other what they offer.
 - **`tests/topo`**: what `tools/rtlswitch.py` plugs into an SFP cage comes with
   a module.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
