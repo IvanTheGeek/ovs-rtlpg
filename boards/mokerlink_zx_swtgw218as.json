@@ -24,6 +24,6 @@
     {"phys": 8, "front": "9", "sfp": {"slot": 1, "detect_gpio": 30, "los_gpio": 37, "i2c": [39, 40], "module": null}}
   ],
   "chips": [
-    {"type": "rtl8224", "comment": "the RTL8373 path's PHYs; not modelled yet"}
+    {"type": "rtl8224", "reset_gpio": 36}
   ]
 }

@@ -330,8 +330,9 @@ the same file: the board data the firmware carries (`struct machine`, whose
 form changes with firmware versions) is the firmware's business, and a wrong
 one misbehaves as it would on silicon. `tools/mkboard.py` drafts the files
 from RTLPlayground's machine sources: chipset, port map, SFP wiring, factory
-MAC offset, reset pin, and the extra chips (RTL8224 PHYs on RTL8373 boards,
-an RTL8238B where the init code loads one). The source doesn't give the
+MAC offset, reset pin, and the extra chips (an RTL8373 board's RTL8224, with
+the pin that resets it if the source names one, and an RTL8238B where the init
+code loads one). The source doesn't give the
 flash size, but the tables of devices in RTLPlayground's `doc/` do for most
 machines (a table in the tool for a few more, 2M assumed otherwise): it
 matters, since RTLPlayground's firmware can't be updated from its web page
