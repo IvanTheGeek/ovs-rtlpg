@@ -30,6 +30,9 @@ static constexpr unsigned sds_shift(unsigned phys_port) { return phys_port == 8 
 // bit 0 forces it, bit 1 is whether it is up
 static constexpr u16 MAC_FORCE = 0x6344;
 static constexpr bool forces_down(u32 v) { return (v & 3) == 1; }
+// The PHYs in the switch chip itself. An RTL8373's ports 0 to 3 have theirs in
+// an RTL8224, and on any board 3 and 8 can have one in a chip of its own.
+static constexpr u16 OWN_PHYS = 0x0f0;
 
 rtl837x_system::rtl837x_system(std::unique_ptr<flash_controller> flash, const board &b)
 	: m_cpu(125000000), m_flash(std::move(flash)), m_board(b),
@@ -191,6 +194,19 @@ void rtl837x_system::negotiate(u8 p)
 		return;
 	relink(p, [&] { m_offer[p] = off ? 0 : offer(p); });
 	begin(p);
+}
+
+// These PHYs are reset: their registers are as at power-on. One that negotiates
+// keeps its link, and offers by those registers when it negotiates anew. One
+// that was off, or didn't negotiate, begins to.
+void rtl837x_system::reset_phys(u16 phys)
+{
+	m_core.restart_phys(phys);
+	for (u8 p = 0; p < 10; p++)
+		if (m_copper & phys & 1u << p) {
+			negotiate(p);
+			phy_status(p);
+		}
 }
 
 // Makes a change by which a port may lose its link or get one, and tells whom it
@@ -771,10 +787,14 @@ bool rtl837x_system::at_halt()
 // registers that its firmware writes on a command only: a port's longest frame
 // (0x1250), the ports that a mirror copies (0x604c), a storm limit's rate
 // (0x5cf0) and a trunk group's hash setting (0x4f48) all had their first values
-// again. Its VLAN and L2 tables were not read after one: assumed empty. What
-// stays is the flash and its controller, xdata, and the PHYs: a copper port of
-// that switch still had its link 0.8 s after a reset, and lost it as the
-// firmware switched the PHY off for a moment. An SFP cage's loses it at once.
+// again. A VLAN was gone, too, and an address entered by hand, and a copper port
+// that had been told to offer 100M alone offered everything. So the tables are
+// empty, and the PHYs in the chip itself as at power-on; what else than the
+// offer they had wasn't read. What stays is the flash and its controller, xdata,
+// and a copper port's link: that switch still had one 0.8 s after a reset, and
+// lost it as the firmware switched the PHY off for a moment. An SFP cage's goes
+// at once. A PHY in another chip stays as it was set: an RTL8224's did, beside
+// an RTL8373 (RTLPlayground's pull request 1185).
 void rtl837x_system::chip_reset()
 {
 	u16 const pc = m_cpu.pc();
@@ -784,6 +804,7 @@ void rtl837x_system::chip_reset()
 	cage_modes(SDS_START);
 	for (unsigned p = 0; p < 9; p++)
 		force_mac(p, 0);
+	reset_phys(OWN_PHYS);
 	m_core.restart();
 	m_tables.restart();
 	m_tables.clear_counters();

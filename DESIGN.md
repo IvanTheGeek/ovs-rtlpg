@@ -129,9 +129,11 @@ traced. Registers that need behaviour get a handler:
   hands over in one piece, up to 64 KB, is one frame. What comes to a port
   without a link of its own (below) doesn't count, though OVS has it. A chip
   reset clears the counters. A port has 52, and the next port's follow.
-- **Reset** (`REG_RESET`, chip reset): resets the CPU, and puts the registers
-  and the tables back to their start, as at power-on; flash, xdata and the PHY
-  state persist.
+- **Reset** (`REG_RESET`, chip reset): resets the CPU, and puts the registers,
+  the tables and the chip's own PHYs back to their start, as at power-on. Flash
+  and xdata persist, and so does a PHY in another chip. A copper port has its
+  link until the firmware switches its PHY off and on again, as it does at its
+  start.
 - **Random number** (`RAND_NUM*`): 48 bits, new ones when bit 3 of `RLDP_RLPP`
   asks for them. The seconds counter.
 

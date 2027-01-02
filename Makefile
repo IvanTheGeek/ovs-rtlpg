@@ -98,6 +98,7 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	python3 tests/uart/test_uart.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/limits/test_limits.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/mirror/test_mirror.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/phy/test_reset.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/phy/test_sfp_link.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/phy/test_sfp_speed.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/phy/test_one_end.py --rtlsim $(BUILD)/rtlsim
