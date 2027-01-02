@@ -130,7 +130,8 @@
 //   reset                             ok <t>: a chip reset, as the firmware's
 //                                     (an early one hangs the chip too, below)
 //   powercut                          ok <t>: off and on: a new chip around the same
-//                                     flash; links stay as they are
+//                                     flash; links stay as they are, and so do the
+//                                     modules (--sfp's files aren't read again)
 //   quit                              ok, and rtlsim exits: 0; 7 if a chip reset
 //                                     hung the chip (below); else 6 if the firmware
 //                                     read the bank window while the flash was busy

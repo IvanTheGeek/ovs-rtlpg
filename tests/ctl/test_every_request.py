@@ -10,7 +10,8 @@ reads it, a frame, a file). Then:
 - a wrong one gets an err that says what is wrong with it, and does nothing:
   every state that can be asked for is the same after all of them. So does a
   number that is too large, or an address past the end of its space;
-- what a chip reset and a power cut keep, and what they don't;
+- what a chip reset and a power cut keep, and what they don't; the files of
+  the command line are read once, so a power cut needs none of them;
 - several requests in one packet, one in two, and a CR at the end of a line;
 - how rtlsim ends: by quit, by a client that goes away, or at the start, if
   the map or the socket is no good;
@@ -736,10 +737,39 @@ def ran(path):
 
 def files_of_the_command_line(rtlsim):
     d = Ctl.files
+    image, other = bytes(range(256)), bytes(256)
     paths = [os.path.join(d, n) for n in ("module", "secreg")]
-    for path, n in zip(paths, (255, 256)):
-        with open(path, "wb") as f:
-            f.write(bytes(n))
+
+    def security(sim):
+        """The first bytes of the flash's security registers, by its read command"""
+        sim.sfr((0xb1, 0x48), (0x9e, 4), (0xab, 0), (0xaa, 0), (0xa9, 0), (0x80, 4))
+        sim.run(0.02)
+        return b"".join(sim.peek(f"s:{s:#x}", 1) for s in range(0xac, 0xb0))
+
+    def put(what):
+        for p in paths:
+            with open(p, "wb") as f:
+                f.write(what)
+    for what, change in (("gone", lambda: [os.unlink(p) for p in paths]), ("too short", lambda: put(b"x")), ("others", lambda: put(other))):
+        put(image)
+        said = ""
+        sim = Ctl(rtlsim, "--sfp", "1=" + paths[0], "--flash-secreg", paths[1], stderr=subprocess.PIPE)
+        before = sim.modules(), security(sim)
+        change()
+        try:
+            sim.powercut()
+            sim.run(1)
+            after = sim.modules(), security(sim)
+        except SimError as e:
+            after = str(e)
+        sim.close()
+        said = sim.p.stderr.read().decode()
+        sim.p.stderr.close()
+        check([*before[0].values()] == [image[3:7]] and before[1] == image[:4] and after == before,
+              f"a power cut when a module's file and the security registers' are {what}: it goes on with what they held at the start {(after, said)}")
+    put(image)
+    with open(paths[0], "wb") as f:
+        f.write(image[:255])
     for what, args, want in (("no such module file", ["--sfp", "1=" + paths[0] + "s"], f"cannot read {paths[0]}s"),
                              ("one of 255 bytes", ["--sfp", "1=" + paths[0]], f"{paths[0]}: an SFP EEPROM is 256 or 512 bytes"),
                              ("one for a cage that isn't there", ["--sfp", "3=" + paths[1]], "the swgt024_v2_0_unmanaged board has no SFP slot 3"),
