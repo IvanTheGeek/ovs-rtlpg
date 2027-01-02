@@ -17,6 +17,9 @@ was in .n_10g until 2026-11-28 and is an EPHY_RTL8261BE in sds_settings[] since.
 A tree without machines is an error. With --rtlpg (make test's RTLPG, if it is
 there) it drafts every machine of that tree too.
 
+An RTL8373's RTL8224 has the pin that resets it, if EPHY_RTL8224() names one
+(SECOND_CHIP).
+
 The flash size comes from RTLPlayground's pages, by the device's name, and by
 the PCB for a model that has come with more than one: a tree for each way the
 pages say it, or don't (FLASH). The tool's own table goes before them, as it
@@ -89,6 +92,15 @@ WANT_COPPER = {"ports": WANT["ports"][:4] + [{"phys": 3, "front": "5", "speed": 
 TREES = {**{form: (files, WANT) for form, files in FORMS.items()},
          **{f"a 10G copper port, {form}": ({"machines.json": REGISTRY, f"pcb/{PCB}.c": CHIPSET + c}, WANT_COPPER) for form, c in COPPER.items()},
          "no machines": ({}, None)}
+SECOND = "#define MACHINE_CHIPSET RTL8373\n" + STRUCT % """.log_to_phys_port = {5, 6, 7, 8, 1, 2, 3, 4, NOP},%s"""
+NO_PIN = {"type": "rtl8224", "comment": "the RTL8373 path's PHYs; not modelled yet"}
+# What a machine with an RTL8224 says of it, and what its board file has then
+SECOND_CHIP = {
+    "on GPIO37": ("\n\t.sds_settings[0] = EPHY_RTL8224(GPIO37),", {"type": "rtl8224", "reset_gpio": 37}),
+    "GPIO_NA": ("\n\t.sds_settings[0] = EPHY_RTL8224( GPIO_NA ),", NO_PIN),
+    "only in a comment": ("\n\t// .sds_settings[0] = EPHY_RTL8224(GPIO37),", NO_PIN),
+    "from before sds_settings": ("", NO_PIN),
+}
 LIST = "| Brand | Type | Managed | PCB | Flash | Ports |\n|---|---|---|---|---|---|\n"
 PAGE = "# The board\n\n| Brand | Type | Managed | PCB | Flash | Chip RTL |\n|---|---|---|---|---|---|\n"
 DEVICES, PCB_PAGE = "doc/supported_devices.md", "doc/devices/PCB-SWTG024AS-V2.1.1_19023.md"
@@ -157,6 +169,15 @@ def main():
             r = subprocess.run([a.rtlsim, "--image", image, "--cycles", "1000", "--quiet", "--board", path],
                                stdin=subprocess.DEVNULL, capture_output=True, text=True)
             check(r.returncode == 2, f"{form}: rtlsim takes it" + (f": {r.stderr.strip()}" if r.returncode != 2 else ""))
+        for n, (case, (line, want)) in enumerate(SECOND_CHIP.items()):
+            tree = os.path.join(d, f"second{n}")
+            os.makedirs(os.path.join(tree, "machine/pcb"))
+            for path, text in {"rtl837x_pins.h": PINS, "machine/machines.json": REGISTRY, f"machine/pcb/{PCB}.c": SECOND % line}.items():
+                with open(os.path.join(tree, path), "w") as f:
+                    f.write(text)
+            r, boards = draft_all(tree, os.path.join(d, f"second-boards{n}"))
+            got = [b["chips"] for b in boards.values()]
+            check(got == [[want]], f"an RTL8224's reset pin, {case}: {got or r.stderr.strip()[-300:]}")
         for n, (case, (pages, want)) in enumerate(FLASH.items()):
             tree, out = os.path.join(d, f"flash{n}"), os.path.join(d, f"flash-boards{n}")
             registry = json.dumps([{"machine": "SODOLA_SL902_SWTG024AS", "friendly_name": "Sodola SL902-SWTG024AS", "pcb": "PCB_SWTG024AS_V2_1_1_19023"}])

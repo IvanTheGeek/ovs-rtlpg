@@ -22,6 +22,6 @@
     {"phys": 7, "front": "8"}
   ],
   "chips": [
-    {"type": "rtl8224", "comment": "the RTL8373 path's PHYs; not modelled yet"}
+    {"type": "rtl8224", "reset_gpio": 37}
   ]
 }

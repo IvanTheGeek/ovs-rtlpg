@@ -21,7 +21,8 @@ MACHINE_init.c instead.
 - 10G copper ports: those with an EPHY_RTL8261BE in sds_settings[]. Until
   2026-12-01 n_10g was how many there are, port 3 first and then 8.
 - Chips: an RTL8373 board gets the RTL8224 PHYs the firmware's RTL8373 path
-  drives; a board whose init code loads an RTL8238B gets it, at PSE_ADDR on
+  drives, with the GPIO pin that resets them if EPHY_RTL8224() names one (not
+  GPIO_NA: none, or not known); a board whose init code loads an RTL8238B gets it, at PSE_ADDR on
   the GPIO pins the code bit-bangs.
 - Flash: the source doesn't say (61 boards put the factory MAC at 0x1FC000,
   the 512K ones included), but RTLPlayground's pages do for most: the table in
@@ -161,7 +162,9 @@ def board(rtlpg, machine, flash=None):
 
     chips = []
     if chip and chip.group(1) == "RTL8373":
-        chips.append({"type": "rtl8224", "comment": "the RTL8373 path's PHYs; not modelled yet"})
+        named = re.search(r"=\s*EPHY_RTL8224\(\s*(\w+)\s*\)", c)
+        reset = pin(named.group(1)) if named else None
+        chips.append({"type": "rtl8224", "comment": "the RTL8373 path's PHYs; not modelled yet"} if reset is None else {"type": "rtl8224", "reset_gpio": reset})
     if "RTL8238" in init:
         addr = re.search(r"#define\s+PSE_ADDR\s+(0x[0-9a-fA-F]+)", init)
         sda = re.search(r"gpio_pin_test\((GPIO\d+_I2C_SDA\d)\)", init)
