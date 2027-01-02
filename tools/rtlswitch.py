@@ -47,7 +47,9 @@ Several switches, cabled to each other (DESIGN.md, "Topology file"):
 
 A cable is a veth pair, one end a --port of each switch, so pulling it
 (`link a.4 down`) takes both ends down; between two SFP cages it has a
-module at each end. Each switch gets its own
+module at each end. The two switches tell each other what their ports at it
+offer (rtlsim's --cable), so they link at the best that both do: two copper
+ports at 2.5G, and at 100M if one is set to that. Each switch gets its own
 namespace and OVS, as with one; switches on the same board file get
 distinct chip UUIDs (so distinct MACs, and not in the last digit alone,
 where the firmware's BPDUs have the port's number). The switches run the
@@ -104,7 +106,7 @@ class Lab:
         for n, p in enumerate((p for p in self.board["ports"] if p.get("sfp")), 1):
             if p["front"] in {**self.hosts, **self.ports} and not p["sfp"].get("module"):
                 slot, path = p["sfp"].get("slot", n), os.path.join(self.dir, f"module{n}.bin")
-                speed = [x.split("=")[1] for x in self.extra if x.startswith(f"{p['phys']}=")][-1:]		# --link's
+                speed = [v.split("=")[1] for o, v in zip(self.extra, self.extra[1:]) if o == "--link" and v.startswith(f"{p['phys']}=")][-1:]
                 with open(path, "wb") as f:
                     f.write(mksfp.eeprom(speed[0] if speed and speed[0] in mksfp.SPEEDS else "1g"))
                 args += ["--sfp", f"{slot}={path}"]
@@ -216,6 +218,11 @@ class Net:
         for name, kw in self.labs.items():
             self.labs[name] = Lab(name=ifname(prefix, name), hosts=hosts[name], ports=ports[name], rtlsim=rtlsim,
                                   console=True, stderr=stderr, **kw)
+        for link in topo.get("links") or []:	# its two ends tell each other what they offer: a socket each, in our folder
+            for end, far in (link, link[::-1]):
+                s, f = self.end(end)
+                phys = next(p["phys"] for p in self.labs[s].board["ports"] if p["front"] == f)
+                self.labs[s].extra += ["--cable", f"{phys}=" + ",".join(os.path.join(self.dir, self.cables[e]) for e in (end, far))]
 
     def end(self, ref):
         s, _, f = str(ref).partition(".")

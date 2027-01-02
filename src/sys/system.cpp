@@ -190,6 +190,7 @@ void rtl837x_system::negotiate(u8 p)
 	if (!off && !anew)
 		return;
 	relink(p, [&] { m_offer[p] = off ? 0 : offer(p); });
+	begin(p);
 }
 
 // Makes a change by which a port may lose its link or get one, and tells whom it
@@ -199,6 +200,8 @@ void rtl837x_system::relink(unsigned p, const std::function<void()> &change)
 	bool const was = link(p) != LINK_DOWN;
 	int const down = ends_down(p);
 	change();
+	if (m_copper >> p & 1)
+		phy_status(u8(p));
 	if (was || link(p) != LINK_DOWN)
 		link_changed(p, was);
 	if (phy_switched && ends_down(p) != down)
@@ -216,6 +219,7 @@ void rtl837x_system::relink(unsigned p, const std::function<void()> &change)
 // some of that, too, as in RTLPlayground's issue 667, and nothing without a
 // link, as in its issue 635. 0x13's upper bits (it was heard, and more pages
 // follow) are as in its issue 489. The other end offers no pause and no EEE.
+// The PHY knows nothing of a link that the MAC forces down, and says what it has.
 void rtl837x_system::phy_status(u8 p)
 {
 	u8 const mine = m_link[p] == LINK_DOWN ? 0 : m_offer[p], both = mine & m_other[p];
@@ -369,9 +373,11 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 	bool const was = link(phys_port) != LINK_DOWN;
 	m_link[phys_port] = speed;
 	model_los();
-	if (speed != LINK_DOWN)
+	if (speed != LINK_DOWN && !(m_told >> phys_port & 1))
 		m_other[phys_port] = !(m_cages >> phys_port & 1) ? UP_TO[speed & 7] & (speed & HALF ? HALVES : 0xff)
 			: speed == UNSAID ? 0 : ONLY[speed & 7];
+	if (m_copper >> phys_port & 1)
+		phy_status(u8(phys_port));
 	if (was || link(phys_port) != LINK_DOWN)
 		link_changed(phys_port, was);
 }
@@ -391,8 +397,37 @@ int rtl837x_system::link(unsigned p) const
 int rtl837x_system::ends_down(unsigned p) const
 {
 	if (!(offered(p) & other_end(p)))
-		return m_rj45 >> p & 1 ? 1 : 2;
+		return (m_rj45 | m_told) >> p & 1 ? 1 : 2;
 	return forces_down(m_core.reg(MAC_FORCE + 4 * p));
+}
+
+// What the port's PHY or SerDes has at its other side. For a copper module in a
+// cage that is the module itself, at the speed it is made for. If its own PHY
+// has nothing in common with the cable's other end it gives the port no link:
+// assumed, as none was seen without one.
+u8 rtl837x_system::other_end(unsigned p) const
+{
+	if (m_rj45 >> p & 1)
+		return !(m_told >> p & 1) || m_other[p] & offers(p) ? m_module[p] : 0;
+	return m_other[p] || m_told >> p & 1 ? m_other[p] : m_module[p];
+}
+
+// What the cable's other end hears. A copper module's PHY offers all up to the
+// speed it is made for, and with the port's SerDes off as well: the computer
+// behind one kept its link then.
+u8 rtl837x_system::offers(unsigned p) const
+{
+	return m_rj45 >> p & 1 ? u8(2 * std::bit_floor(unsigned(m_module[p])) - 1) : offered(p);
+}
+
+void rtl837x_system::other_offers(unsigned p, u8 offers, bool begins)
+{
+	if (!begins && m_told >> p & 1 && m_other[p] == offers)
+		return;			// an answer that is no news
+	relink(p, [&] {
+		m_told |= 1u << p;
+		m_other[p] = offers;
+	});
 }
 
 u16 rtl837x_system::deaf() const
@@ -419,8 +454,6 @@ void rtl837x_system::link_changed(unsigned phys_port, bool was)
 	if (was && !(links() & group & ~(1u << phys_port)))
 		forget(group);
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
-	if (m_copper >> phys_port & 1)
-		phy_status(u8(phys_port));
 	m_cpu.set_int0(true);		// the falling edge IT0 waits for; released after a slice
 	m_int0_pulse = true;
 }
@@ -505,8 +538,11 @@ u32 rtl837x_system::cage_modes(u32 v)
 {
 	for (auto &c : m_board.sfp) {
 		u32 const mode = SDS_MODE << sds_shift(c.phys), old = m_core.reg(SDS_MODES);
-		if ((old ^ v) & mode)
-			relink(c.phys, [&] { m_core.set_reg(SDS_MODES, (old & ~mode) | (v & mode)); });
+		if (!((old ^ v) & mode))
+			continue;
+		relink(c.phys, [&] { m_core.set_reg(SDS_MODES, (old & ~mode) | (v & mode)); });
+		if (!(m_rj45 >> c.phys & 1))
+			begin(c.phys);
 	}
 	return v;
 }

@@ -78,6 +78,8 @@ def main():
                             ("... 10G at first and then 1G for cage 1, and just a cable in 2",
                              dict(hosts={"5": ip, "6": None}, extra=["--link", "8=10g", "--link", "3=up", "--link", "8=1g"]),
                              {1: ("RTLSIM", "1g"), 2: ("RTLSIM", "1g")}),
+                            ("... 10G for cage 1, whose cable has sockets, too", dict(hosts={"5": ip}, extra=["--link", "8=10g", "--cable", f"8={d}/a,{d}/b"]),
+                             {1: ("RTLSIM", "10g")}),
                             ("an interface in cage 2", dict(ports={"6": "eth9"}), {2: ("RTLSIM", "1g")}),
                             ("a host on copper alone", dict(hosts={"1": ip}), {}),
                             ("one in cage 1, for which the board has a module", dict(hosts={"5": ip}, board=board), {}),

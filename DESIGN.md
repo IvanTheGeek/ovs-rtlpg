@@ -367,6 +367,14 @@ at its own end alone, behind a copper module or by its MAC (`sys/system.cpp`
 passes nothing, in or out (`OFPPC_NO_RECV`, `OFPPC_NO_FWD`; and a flow in table 0
 drops spanning tree's frames, which OVS would let in all the same).
 
+What a port offers to its peer has no place in OpenFlow. Two rtlsims on one cable
+tell each other themselves (`--cable`, `src/net/cable.h`): a datagram to the other
+end's socket whenever the firmware has the port begin to negotiate, or switches it
+off, and that end answers with what it offers. From then on each goes by that and
+not by `--link`. If they have nothing in common, both ports stay up on their
+bridges and pass nothing: each end knows by itself that it has no link, so the
+carrier has only to say whether the cable is in.
+
 **Datapath:** whoever makes the bridge chooses it; the controller doesn't
 depend on it: flows, groups, meters, packet-in/out behave the same.
 `netdev` (userspace) needs no kernel module or privileges, for CI and
@@ -455,8 +463,9 @@ ip, extra args), links and hosts (ip, vlan). Each
 switch keeps its own namespace and OVS, so a cable is a veth pair rather
 than a patch port: one end is a port of each bridge, and pulling it (`ip
 link set END down`) takes the carrier from both sides, as a real cable
-does. On a busy machine OVS 3.5.0 can miss that for good, but not if its
-namespace has an address, so `lo` is up there.
+does. Its two ends tell each other what they offer (`--cable`). On a busy
+machine OVS 3.5.0 can miss a pulled cable for good, but not if its namespace has
+an address, so `lo` is up there.
 A loop in the topology floods until the firmware blocks a port of it:
 turn STP or loop detection on before cabling one.
 

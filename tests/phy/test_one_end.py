@@ -13,7 +13,8 @@ nothing. The test sets the registers as a firmware does:
   fiber module in its place, or a DAC, goes by the other end's speed again;
 - forced down, a port has no link, copper or cage, and the firmware is told, once.
   It is back with the force gone, or with the link forced up, or after a chip reset.
-  The register's other bits change nothing;
+  The register's other bits change nothing. A copper port's PHY says all the while
+  what it has with the cable's other end;
 - no frame passes a port that is down in either way, in or out;
 - with --ofp the port stays up on the switch and passes nothing, in or out, by its
   OpenFlow settings. Only if the cable's other end is to lose its link, too, it
@@ -25,6 +26,7 @@ nothing. The test sets the registers as a firmware does:
 """
 import argparse, os, re, struct, subprocess, sys, tempfile
 import test_sfp_link
+from test_negotiation import ABILITIES, Bench, port_speed
 from test_port_off import BOARD, BROADCAST, HALT, HERE, P, SWITCH, code, firmware, port_mods, reg_write, wire, write_image
 from test_sfp_link import LOOP, MODES, OFF, ONE, RESET, TWO, Switch, check, modes
 from test_sfp_speed import GIG, TEN, module
@@ -105,6 +107,20 @@ def registers(rtlsim, image):
         got = *got, sim.links()
         check(got == ((one, []), 0, (both, [ONE])),
               f"both forced down, and a chip reset: port {P} has its link again, and {ONE} once its SerDes is on, and no interrupt is left {got}")
+
+        phy, got = Bench(sim, P), []
+        sim.write(*force(P, DOWN))
+        for speed in ("100m-half", None, "2g5", "1g"):
+            sim.link(P, speed is not None, speed)
+            got.append((phy.phy((31, 0xa434)), phy.others()))
+        phy.write(port_speed(P, "100"))
+        got.append((phy.phy((31, 0xa434)), phy.others()))
+        phy.write(port_speed(P, "auto"))
+        want = [(0x0014, ["10h", "100h"]), (0x0600, []), (0x021c, list(ABILITIES[:6])), (0x002c, list(ABILITIES[:5])), (0x001c, list(ABILITIES[:4]))]
+        check(got == want, f"its PHY knows nothing of that: with an other end up to 100M half duplex, without a cable, with one up to 2.5G and up to 1G, and set "
+                           f"to 100M itself, it says what link it has {[f'{status:#06x}' for status, _ in got]}")
+        sim.write(*force(P, IDLE))
+        check(sim.links() == (both, [P]), "free again: the link is there")
 
 
 def switch(rtlsim, image, sock, d):

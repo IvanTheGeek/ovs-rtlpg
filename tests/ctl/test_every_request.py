@@ -1052,9 +1052,10 @@ def talking(rtlsim):
     for what, args, where, want in (("a map that isn't there", ["--map", os.path.join(d, "none")], path, "cannot read " + os.path.join(d, "none")),
                                     ("a path too long for a socket", [], "/" + "x" * 107, "control socket path too long"),
                                     ("one in a folder that isn't there", [], os.path.join(d, "none/ctl"), f"cannot listen on {d}/none/ctl: No such file or directory"),
-                                    ("with --nic", ["--nic", path + "2", "--nic-port", "4"], path, "--control takes no --nic, --ofp or --powercut-after"),
-                                    ("with --ofp", ["--ofp", path + "2"], path, "--control takes no --nic, --ofp or --powercut-after"),
-                                    ("with --powercut-after", ["--powercut-after", "1"], path, "--control takes no --nic, --ofp or --powercut-after")):
+                                    ("with --nic", ["--nic", path + "2", "--nic-port", "4"], path, "--control takes no --nic, --ofp, --cable or --powercut-after"),
+                                    ("with --ofp", ["--ofp", path + "2"], path, "--control takes no --nic, --ofp, --cable or --powercut-after"),
+                                    ("with --cable", ["--cable", f"4={path}2,{path}3"], path, "--control takes no --nic, --ofp, --cable or --powercut-after"),
+                                    ("with --powercut-after", ["--powercut-after", "1"], path, "--control takes no --nic, --ofp, --cable or --powercut-after")):
         p = start(*args, path=where)
         said = p.communicate(timeout=30)[1].decode()
         check(p.returncode == 1 and said == f"rtlsim: {want}\n", f"{what}: rtlsim says so and ends with {p.returncode} {said!r}")

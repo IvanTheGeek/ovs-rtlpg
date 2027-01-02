@@ -8,6 +8,8 @@
   from both.
 - A cable is pulled and put in again at both of its ends, whichever one it is
   asked for by.
+- Each end of a cable has a socket of its own and is given the other's, also
+  with both on one switch, and rtlsim takes the option. A host's port has none.
 - The cables of a switch with a name of 10 characters, the longest, have
   names of their own. One character more is refused: the names would be cut
   to the same 15.
@@ -45,9 +47,9 @@ def main():
     with open(board, "w") as f:
         json.dump(b, f)
 
-    def net(*names, links=()):
+    def net(*names, links=(), **more):
         """The topology's switches. Their directories go here: stop() is for those that ran."""
-        n = Net(image, {"switches": {s: {"board": board} for s in names}, "links": list(links)}, rtlsim=a.rtlsim)
+        n = Net(image, {"switches": {s: {"board": board} for s in names}, "links": list(links), **more}, rtlsim=a.rtlsim)
         for lab in n.labs.values():
             shutil.rmtree(lab.dir)
         return n
@@ -68,6 +70,24 @@ def main():
     ends = [(n.labs[s].ns, n.cables[f"{s}.{f}"]) for s, f in ("a1", "b2")]
     check(asked == [("ip", "netns", "exec", ns, "ip", "link", "set", dev, how) for how in ("down", "up") for ns, dev in ends],
           f"a cable pulled at one end and put in at the other: {', '.join(' '.join(cmd[-2:]) for cmd in asked)}")
+    shutil.rmtree(n.dir)
+
+    n, got, said = net("a", "b", "c", links=[["a.1", "b.2"], ["b.1", "c.1"], ["c.2", "c.3"]], hosts={"h": {"port": "a.3"}}), {}, []
+    for name, lab in n.labs.items():
+        front = {str(p["phys"]): p["front"] for p in lab.board["ports"]}
+        for option, value in zip(lab.extra, lab.extra[1:]):
+            if option == "--cable":
+                port, sockets = value.split("=")
+                got[f"{name}.{front[port]}"] = sockets.split(",")
+        r = subprocess.run([a.rtlsim, "--image", image, "--board", lab.board_file, "--cycles", "1000", "--quiet", *lab.extra],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        said.append((r.returncode, r.stderr))
+    here = {end: sockets[0] for end, sockets in got.items()}
+    ends = [("a.1", "b.2"), ("b.1", "c.1"), ("c.2", "c.3")]
+    check(len(set(here.values())) == 6 and {os.path.dirname(path) for path in here.values()} == {n.dir}
+          and got == {end: [here[end], here[far]] for link in ends for end, far in (link, link[::-1])} and said == [(2, "")] * 3,
+          f"three cables, one of them from a switch to itself: each of the six ends has a socket in the topology's folder, and the other's, and rtlsim takes them "
+          f"{ {end: [os.path.basename(path) for path in sockets] for end, sockets in got.items()} } {said}")
     shutil.rmtree(n.dir)
 
     ten = "ten-chars-"
