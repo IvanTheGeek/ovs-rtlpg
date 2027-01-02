@@ -217,8 +217,6 @@ def read_clears(rtlsim):
         c.lookup(entry(A, 1, 0))
         got = c.do(0, NEXT_UNICAST | CLEAR, index=free)
         check(got == (HIT | free, (0, 0, 0)) and c.l2() == all3, f"a read of a free index with the clear bit: found, and empty {got}")
-        got = c.do(0, NEXT_UNICAST | CLEAR, index=ig)
-        check(got == (HIT | ig, (0, 0, 0)) and c.l2() == all3, f"a group's index, when unicast addresses are asked for: the same, and the group stays {got}")
         check(not c.said("read-clears"), "nothing was deleted, and nothing said")
         got = c.do(0, NEXT_UNICAST | CLEAR, index=ia), c.do(0, NEXT_UNICAST | CLEAR, index=ib)
         check(got == ((HIT | ia, a), (HIT | ib, b)) and c.l2() == {ig: g}, "an address and a static one: each is given, and gone then")
@@ -226,6 +224,8 @@ def read_clears(rtlsim):
         check([t.split()[2] for t in said] == [f"{i:03x}" for i in (ia, ib)], f"and it says so, with the index {said}")
         check(c.do(0, NEXT_UNICAST | CLEAR, index=ia) == (HIT | ia, (0, 0, 0)), "the first once more: empty")
         check(c.lookup(a)[0] == MISS and c.do(0, NEXT, index=0) == (HIT | ig, g), "without the bit a read deletes nothing, and the walk goes on to the next entry")
+        got = c.do(0, NEXT_UNICAST | CLEAR, index=ig)
+        check(got == (HIT | ig, g) and c.l2() == {}, f"a group's index, when unicast addresses are asked for: it is given, and gone as well {got}")
 
 
 def places(rtlsim):
