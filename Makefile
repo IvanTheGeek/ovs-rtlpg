@@ -63,6 +63,7 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	python3 tests/ctl/test_socket_path.py --rtlsim $(BUILD)/rtlsim
 	$(MAKE) -C tests/flashbusy RTLSIM=$(abspath $(BUILD)/rtlsim) SDCC_DIR=$(SDCC_DIR)
 	python3 tests/flashbusy/test_busy_control.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/topo/test_topo.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/cov/test_cov.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/phy/test_port_off.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/phy/test_status.py --rtlsim $(BUILD)/rtlsim

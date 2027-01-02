@@ -46,7 +46,7 @@ Several switches, cabled to each other (DESIGN.md, "Topology file"):
       h2: { port: b.1, ip: 192.168.2.12/24, vlan: 20 }   # on eth0.20 instead
 
 A cable is a veth pair, one end a --port of each switch, so pulling it
-(`link a.4 down`) takes the carrier from both; between two SFP cages it has a
+(`link a.4 down`) takes both ends down; between two SFP cages it has a
 module at each end. Each switch gets its own
 namespace and OVS, as with one; switches on the same board file get
 distinct chip UUIDs (so distinct MACs). The switches run the firmware's
@@ -182,11 +182,16 @@ class Net:
         self.hostport = {}				# host -> (switch, front)
         sws = topo.get("switches") or {}
         for i, (name, sw) in enumerate(sws.items()):
+            if len(ifname(prefix, name) + "-c-1") > 15:	# the veths' names end in the port: cut, they clash
+                raise SystemExit(f"rtlswitch: switch name {name!r} is too long: at most {15 - len(prefix) - 5} characters")
             sw = sw or {}
             board = sw.get("board", DEFAULT_BOARD)
             b = json.load(open(board))
             if i:	# a chip of its own (the chip's UUID: its MAC is derived from it)
                 b["uuid"] = hex(int(b.get("uuid", "0"), 16) ^ (i << 8))
+                for p in b["ports"]:	# a module's path is relative to the board file, which moves
+                    if (p.get("sfp") or {}).get("module"):
+                        p["sfp"]["module"] = os.path.join(os.path.dirname(os.path.abspath(board)), p["sfp"]["module"])
                 board = os.path.join(self.dir, f"{name}.json")
                 json.dump(b, open(board, "w"))
             extra = [*(["--flash", os.path.abspath(sw["flash"])] if sw.get("flash") else []), *sw.get("args", [])]
@@ -241,11 +246,15 @@ class Net:
         return self
 
     def link(self, end, up):
-        """Pulls (up=False) or replugs a cable, by either of its ends."""
-        s, _ = self.end(end)
-        if end not in self.cables:
+        """Pulls (up=False) or replugs a cable, by either of its ends. Both of them
+        go, as Linux can tell the far one of it a quarter of a second late."""
+        self.end(end)
+        ends = next((l for l in self.topo.get("links") or [] if end in l), None)
+        if not ends:
             raise KeyError(f"rtlswitch: {end} has no cable")
-        sudo("ip", "netns", "exec", self.labs[s].ns, "ip", "link", "set", self.cables[end], "up" if up else "down")
+        for e in ends:
+            s, _ = self.end(e)
+            sudo("ip", "netns", "exec", self.labs[s].ns, "ip", "link", "set", self.cables[e], "up" if up else "down")
 
     def host_ns(self, host):
         s, f = self.hostport[host]
