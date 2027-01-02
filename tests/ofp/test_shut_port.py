@@ -18,11 +18,13 @@ character that it is sent: it shuts ports, opens others and sends frames.
 - If one more port is shut meanwhile, all waits for that one, too.
 - It is the same for each of the chip's nine ports.
 - Nothing waits if no port was shut, or for an Open vSwitch that is gone.
+- A frame that came in at the port in those milliseconds, and that Open vSwitch
+  tells of, teaches the switch no address there.
 """
 import argparse, os, select, struct, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from test_ofp import ECHO_REPLY, ECHO_REQUEST, EXPERIMENTER, FLOW_MOD, IN_PORT, P, Q, Switch
+from test_ofp import ECHO_REPLY, ECHO_REQUEST, EXPERIMENTER, FLOW_MOD, IN_PORT, LEARN, P, PACKET_IN, Q, Switch
 
 R = 7					# one more front port, as OpenFlow has them: one more than the chip
 PORT_STATUS, PACKET_OUT, BARRIER_REQUEST, BARRIER_REPLY = 12, 13, 20, 21
@@ -49,7 +51,7 @@ def reg(addr, val):
 
 
 def states(p, q, r):
-    """MSTP_STATES, all in one write, each port's state: 3 forwarding, 1 blocking. The chip's other ports are forwarding"""
+    """MSTP_STATES, all in one write, each port's state: 3 forwarding, 2 learning, 1 blocking, 0 disabled. The chip's other ports are forwarding"""
     return reg(0x5310, 0xfffff & ~(0x3f << 2 * (P - 1)) | (p | q << 2 | r << 4) << 2 * (P - 1))
 
 
@@ -66,6 +68,7 @@ DOES = {"p": states(3, 1, 3), "q": states(1, 3, 3), "n": states(1, 1, 3), "a": s
         "x": states(1, 1, 3) + states(1, 3, 3) + SEND + SEND,		# a port shut, another opened, two frames
         "y": states(3, 1, 3) + SEND,					# a port shut and another opened in one write, and a frame
         "z": SEND + states(1, 1, 3) + SEND,				# a frame, a port shut, a frame
+        **{str(s): states(s, 3, 3) for s in range(4)},
         **{"ABCDEFGHI"[p]: reg(0x5310, 0xfffff & ~(3 << 2 * p)) + SEND for p in range(9)}}	# one of the chip's ports shut alone, and a frame
 
 
@@ -151,6 +154,13 @@ class Ovs(Switch):
     def gets(self, n, least=0.0):
         """The same, and enough is that many"""
         return self.until(lambda came: len(came) >= n, least)
+
+    def learns(self, port, mac):
+        """It tells of a frame from there that came in at the port. Does rtlsim have the sender there now?"""
+        f = b"\xff" * 6 + mac + b"\x81\x00\x00\x01\x08\x06" + bytes(46)
+        self.send(PACKET_IN, struct.pack("!IHBBQHHII4x2x", 0xffffffff, len(f), 0, LEARN, 0, 1, 12, IN_PORT, port) + f)
+        self.sync()
+        return self.known(mac, port)
 
     def says(self, xid):
         """It has all up to that request"""
@@ -247,6 +257,17 @@ def without(ovs, does, path):
     came = ovs.gets(1)[0]
     check((opened, came) == (["PR"], [last + 1 + frames + 1]),
           f"a port shut and {1 + frames} frames sent while it isn't there: nothing of that waits for the next one {opened, came}")
+    return ovs
+
+
+def late(ovs, does):
+    """A frame comes in at a port that the firmware has given another state by the time that Open vSwitch tells of it"""
+    learned = {}
+    for n, s in enumerate("3210"):
+        does(s)
+        learned[s] = ovs.learns(P, bytes((2, 0, 0, 0, 1, n)))
+    check(learned == {"3": True, "2": True, "1": False, "0": False},
+          f"a frame from a port that is forwarding by now, or learning, teaches an address; one from a port that is blocking or disabled doesn't {learned}")
 
 
 def main():
@@ -273,7 +294,7 @@ def main():
             ovs.until(lambda came: ovs.open == "PR")		# as the image begins. Before that it may get older flows
             if one_by_one(ovs, does):
                 each(ovs, does)
-                without(ovs, does, path)
+                late(without(ovs, does, path), does)
             check(not Switch.wrong, f"and Open vSwitch would take every bundle {Switch.wrong[:1]}")
         except TimeoutError as e:
             check(False, f"waited for more: {e}")

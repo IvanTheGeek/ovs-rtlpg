@@ -7,8 +7,8 @@
 //   reads does, and hands the set to the controller, which installs the
 //   difference.
 // - A packet-in from the learn table is a frame from an unknown source: its
-//   (VID, MAC) is learned on its ingress port. Any other packet-in is for the
-//   CPU port's NIC.
+//   (VID, MAC) is learned on its ingress port, unless the firmware has shut that
+//   meanwhile. Any other packet-in is for the CPU port's NIC.
 // - A learned entry's flow that idles out ages the entry out.
 // - On the chip, a port that the firmware shuts is shut at once. OVS lets frames
 //   pass by its old flows until it has gone through all that it knows, and it

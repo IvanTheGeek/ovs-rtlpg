@@ -37,6 +37,8 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 		}
 		if (n < 18 || f[12] != 0x81 || f[13] != 0x00)
 			return;		// table 0 tags every frame it passes on
+		if (!(m_sys.core().reg(0x5310) >> (2 * port) & 2))
+			return;		// neither forwarding nor learning, by now: it came in by the old flows
 		u16 const vid = ((f[14] << 8) | f[15]) & 0xfff;
 		if (m_sys.tables().learn(f + 6, vid, port)) {
 			learned++;
