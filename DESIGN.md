@@ -117,9 +117,11 @@ traced. Registers that need behaviour get a handler:
 - **Link and port status**: from the PHY model; an SFP cage's from its module
   and its SerDes's mode.
 - **MIB counters** (`STAT_*`): from OVS port and flow stats.
-- **Reset** (`REG_RESET`, chip reset): resets the CPU, and puts the registers
-  and the tables back to their start, as at power-on; flash, xdata and the PHY
-  state persist.
+- **Reset** (`REG_RESET`, chip reset): resets the CPU, and puts the registers,
+  the tables and the chip's own PHYs back to their start, as at power-on. Flash
+  and xdata persist, and so does a PHY in another chip. A copper port has its
+  link until the firmware switches its PHY off and on again, as it does at its
+  start.
 - **Random number** (`RAND_NUM*`), the seconds counter.
 
 **Boot-time state:** seed the register file from a register dump taken on

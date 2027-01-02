@@ -10,7 +10,9 @@ chip reset:
   own and those that nothing models too;
 - no VLAN, address or multicast group is left, and a table command that was
   under way is gone;
-- xdata, the PHYs' and the SerDes' registers and a port's link are as before it;
+- the registers of a copper port's PHY are as before the settings, whatever
+  they say, and the port's link, the SerDes' registers and xdata as before the
+  reset. tests/phy/test_reset.py has more on the PHYs;
 - the pins to a PoE controller are let go, so that the controller hears the
   next command, whatever the reset cut off;
 - it all works again: a frame teaches the switch its sender.
@@ -74,9 +76,9 @@ class Chip(Sim):
         self.write(TBL_CTRL, vid << 16 | 3 << 8 | 3)
 
     def registers(self):
-        """The switch's registers, and the PHYs' and the SerDes' ones"""
+        """The switch's registers, the PHYs' and the SerDes'"""
         lines = self.block("reg dump")
-        return [l for l in lines if l[0] == "r"], [l for l in lines if l[0] != "r"]
+        return [[l for l in lines if l[0] == kind] for kind in "rps"]
 
     def tables(self):
         return self.block("table dump vlan"), self.block("table dump l2")
@@ -89,6 +91,7 @@ def settings(rtlsim):
     with Chip(rtlsim) as c:
         start, empty = c.registers()[0], c.tables()
         c.link(P)
+        linked = c.registers()[1]
         for again in ("", ", a second time"):
             for r, v in SETTINGS.items():
                 c.write(r, v)
@@ -99,20 +102,23 @@ def settings(rtlsim):
             c.entry(0, 1 << 28 | 0xf << 24 | 0x010203, 1)				# the group 239.1.2.3
             for i in (0, 4095):		# the table's ends
                 c.entry(0x00000100 + i, 1 << 29 | 1 << 16 | 0x0200, 1 << 16 | 1, index=i)
-            c.phy(P, 7, 0x20, 0x0123)
+            for mmd, reg in ((7, 0x20), (30, 0x141)):		# one that has a first value, and one that nothing models
+                c.phy(P, mmd, reg, 0x0123)
             c.serdes(1, 6, 2, 0x4567)
             c.poke("x:0x2000", b"kept")
-            (set_, kept), (vlans, l2) = c.registers(), c.tables()
+            (set_, phys, serdes), (vlans, l2) = c.registers(), c.tables()
             missing = [f"{r:04x}" for r, v in SETTINGS.items() if f"r {r:04x} {v:08x}" not in set_]
             up = c.read(LINKS)
-            check(not missing and len(vlans) == 3 and len(l2) == 5 and up == 1 << 16 + P,
-                  f"set{again}: {len(SETTINGS)} registers, 3 VLANs, 5 entries in the L2 table, a link {missing or ''}")
+            check(not missing and len(vlans) == 3 and len(l2) == 5 and len({*phys} - {*linked}) == 2 and len(serdes) == 1 and up == 1 << 16 + P,
+                  f"set{again}: {len(SETTINGS)} registers, 2 of a PHY, 1 of a SerDes, 3 VLANs, 5 entries in the L2 table, a link {missing or ''}")
             c.reset()
-            now, still = c.registers()
+            now, now_phys, still = c.registers()
             left = [l for l in now if l not in start] + [f"not {l}" for l in start if l not in now]
             check(not left, f"a chip reset: every register as at the start {left or ''}")
             check(c.tables() == empty == ([], []), f"no VLAN, address or group {c.tables()}")
-            check(still == kept and c.peek("x:0x2000", 4) == b"kept" and c.read(LINKS) == up, "the PHYs' and the SerDes' registers, xdata and the link as before it")
+            left = [l for l in now_phys if l not in linked] + [f"not {l}" for l in linked if l not in now_phys]
+            check(not left, f"the PHYs' registers as before the settings {left or ''}")
+            check(still == serdes and c.peek("x:0x2000", 4) == b"kept" and c.read(LINKS) == up, "the SerDes' registers, xdata and the link as before the reset")
         c.teach(3)
         check(len(c.tables()[1]) == 1, "a frame then: its sender is learned")
 

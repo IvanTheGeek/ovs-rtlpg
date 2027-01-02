@@ -2,7 +2,9 @@
 #include "sys/switch_core.h"
 #include "sys/report.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <iterator>
 #include <random>
 
 enum : u8 {
@@ -67,6 +69,13 @@ u16 switch_core::phy(u8 p, u8 mmd, u16 r) const
 {
 	auto it = m_phy.find(key(p, mmd, r));
 	return it == m_phy.end() ? 0 : it->second;
+}
+
+void switch_core::restart_phys(u16 phys)
+{
+	auto const told = [phys](auto const &r) { return phys >> (r.first >> 24) & 1; };	// a PHY is 0 to 9
+	std::erase_if(m_phy, told);
+	std::copy_if(m_phy_start.begin(), m_phy_start.end(), std::inserter(m_phy, m_phy.end()), told);
 }
 
 void switch_core::note(u16 addr, bool write, u32 v)

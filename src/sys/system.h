@@ -192,6 +192,7 @@ private:
 	u8 m_other[10] = {};		// what the cable's other end does: a bit each (OFFERS)
 	u8 offer(u8 phy) const;
 	void negotiate(u8 phy);
+	void reset_phys(u16 phys);
 	void phy_status(u8 phy);
 	void link_changed(unsigned phys_port);
 	void relink(unsigned phys_port, const std::function<void()> &change);
