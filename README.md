@@ -34,8 +34,10 @@ whole thing behaves as a real managed switch with an IP. See
 Not modelled: analog PHY/SerDes behaviour, line-rate throughput or latency,
 and the boot ROM. A chip reset reloads the code,
 restarts the CPU and puts the switch back to its start: a setting that wasn't
-saved is gone. Why some resets hang real hardware is not known; under
-`--control` (or with `--early-reset-hang`) a reset made by the application
+saved is gone, a copper port's speed included. On a board with a second chip,
+an RTL8224, its four ports have a reset of their own, by a pin, if the board
+file names it (`DESIGN.md`). Why some resets hang real hardware is not known;
+under `--control` (or with `--early-reset-hang`) a reset made by the application
 before its switch init hangs the chip until a power cut, as the 8x's did on
 the bench, with the end of RTLPlayground's switch init as a proxy trigger
 (`sys/system.h`; a reset by the loader boots; `--no-early-reset-hang` turns
@@ -344,7 +346,8 @@ for what they need, not for a time that should be enough.
 - **`tests/trunk`** does the same with a trunk group: a frame goes out of one of
   its ports, and never back into it.
 - **`tests/phy`** switches a port's PHY off and on: its link, its frames, and
-  the port on the OpenFlow switch; reads what the PHY says of the link;
+  the port on the OpenFlow switch; reads what the PHY says of the link, and
+  what a chip reset or a second chip's reset pin leaves of its settings;
   sets the speed and duplex that a port offers to the other end; and does the
   same with an SFP cage's module and SerDes, and each speed that these and the
   cable's other end can have. It takes a port down at its own end alone, too, by

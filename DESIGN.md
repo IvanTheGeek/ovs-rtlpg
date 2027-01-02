@@ -459,17 +459,16 @@ one misbehaves as it would on silicon. `tools/mkboard.py` drafts the files
 from RTLPlayground's machine sources: chipset, port map, SFP wiring, factory
 MAC offset, reset pin, and the extra chips (an RTL8373 board's RTL8224, with
 the pin that resets it if the source names one, and an RTL8238B where the init
-code loads one). The source doesn't give the
-flash size, but the tables of devices in RTLPlayground's `doc/` do for most
-machines (a table in the tool for a few more, 2M assumed otherwise): it
-matters, since RTLPlayground's firmware can't be updated from its web page
-with less than 1 MB. The UUID and lot come from the machine name, so boards
-don't share a MAC. `boards/` has a draft for each machine. rtlsim reads
-`chip`, `revision`, `uuid`, `lot`, `flash`, `ports` with `phys`, `front`,
-`sfp` and `speed` (`10g` for a copper port with a 10G PHY; the others do
-2.5G), and of `chips` the RTL8238B (a stub, `src/sys/rtl8238b.h`) and the pin
-that resets an RTL8224 (`reset_gpio`). The bench board
-(`swgt024_v2_0_unmanaged`) is also built in.
+code loads one). The source doesn't give the flash size, but the tables of
+devices in RTLPlayground's `doc/` do for most machines (a table in the tool
+for a few more, 2M assumed otherwise): it matters, since RTLPlayground's
+firmware can't be updated from its web page with less than 1 MB. The UUID
+and lot come from the machine name, so boards don't share a MAC. `boards/`
+has a draft for each machine. rtlsim reads `chip`, `revision`, `uuid`,
+`lot`, `flash`, `ports` with `phys`, `front`, `sfp` and `speed` (`10g` for a
+copper port with a 10G PHY; the others do 2.5G), and of `chips` the RTL8238B
+(a stub, `src/sys/rtl8238b.h`) and the pin that resets an RTL8224
+(`reset_gpio`). The bench board (`swgt024_v2_0_unmanaged`) is also built in.
 `--sfp SLOT=EEPROM.bin` inserts a module (`tools/mksfp.py` writes one).
 
 ### Topology file (tests, several switches)
