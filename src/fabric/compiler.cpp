@@ -73,9 +73,12 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	// 00 disabled all forward nothing (learning would learn: not modelled).
 	// The CPU port always forwards.
 	auto forwarding = [&](unsigned p) { return p == CPU_PORT || (core.reg(MSTP_STATES) >> (2 * p) & 3) == 3; };
+	// What a frame can go out of. Not of a port that is down at its own end alone:
+	// OVS has that as up, so it would pick it of a trunk group, and have the
+	// mirror port get what it doesn't send.
 	u32 up = 0;
-	for (unsigned p = 0; p < CPU_PORT; p++)
-		up |= u32(forwarding(p)) << p;
+	for (unsigned p = 0; p <= CPU_PORT; p++)
+		up |= u32(forwarding(p) && !(deaf >> p & 1)) << p;
 	mirror const mir(core);
 	u32 const noted = mir.port < 0 ? 0 : 1u << mir.port | mir.out;
 	auto isolation = [&](unsigned p) -> u64 {
@@ -103,7 +106,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	// the frame passes the storm limits in `storm`, if that isn't 0.
 	auto spread = [&](flow &f, u32 vl, u64 to, u8 storm) {
 		std::vector<of_action> tag, untag;
-		u32 left = u32(to) & ((vl & VLAN_VALID) ? vl & 0x3ff : 0);
+		u32 left = u32(to) & up & ((vl & VLAN_VALID) ? vl & 0x3ff : 0);
 		for (unsigned p : ports) {
 			if (!(left >> p & 1))
 				continue;

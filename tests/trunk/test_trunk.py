@@ -11,7 +11,8 @@ follows frames through the flows that rtlsim makes of them (tests/flows.py):
 - so does one to an address that is known on one of them, and one from that
   address is known on both, but once its port has no link, not on the other:
   the next frame from there takes the address to that one;
-- a group's port that STP blocks isn't among those to pick from, and a group
+- a group's port that STP blocks isn't among those to pick from, nor is one that
+  has no link at its own end alone, which Open vSwitch has as up. And a group
   whose ports are tagged gets its one frame with the tag;
 - so for a snooped multicast group, kept by its IP or by its MAC address.
 
@@ -26,7 +27,7 @@ from flows import BOARD, LOOP, PORTS, SWITCH, compiled, follow, sfrs, write_imag
 from rtlsim_ctl import Sim
 
 P, A, B = 4, 6, 7		# physical: a port on its own, the group's
-GROUP_1, GROUP_2, STATES, VLAN = 0x4f38, 0x4f3c, 0x5310, 0x5cb8
+GROUP_1, GROUP_2, STATES, VLAN, FORCE = 0x4f38, 0x4f3c, 0x5310, 0x5cb8, 0x6344
 TRUNK = {GROUP_1: 1 << A | 1 << B}
 ALL, MAC = "ff:ff:ff:ff:ff:ff", "02:00:00:00:00:aa"
 # the L2 table's entry for MAC in VLAN 1 on port A; for 239.1.2.3, members A and B, with groups looked up by IP; and for
@@ -68,6 +69,11 @@ def main():
             check(got == alone, f"in on port {p}, a port of the group: not to the other {got}")
         got = goes(switch({**TRUNK, STATES: 0xfffff & ~(2 << 2 * A)}), P)
         check(got == alone - {(P, None)} | {(B, None)}, f"port {A} blocked by STP: out of port {B} {got}")
+        down = [{FORCE + 4 * p: 0x195 for p in ports} for ports in ((A,), (B,), (A, B))]		# their MACs' links forced down
+        got = [[goes(switch({**TRUNK, **regs}, entries, PORTS), P, to) for regs in down] for to, entries in ((ALL, ()), (MAC, KNOWN))]
+        others = alone - {(P, None)}
+        check(got == [[others | {(B, None)}, others | {(A, None)}, others], [{(B, None)}, {(A, None)}, set()]],
+              f"port {A} down at its own end alone, port {B}, and both: out of the other one, or of none, a flooded frame and one to an address known there {got}")
         got = goes(switch({**TRUNK, VLAN: SWITCH[VLAN] & ~(TRUNK[GROUP_1] << 10)}), P)
         check(got == alone - {(P, None)} | {((A, B), 1)}, f"the group's ports tagged in the VLAN: one frame with the tag {got}")
         got = goes(switch({GROUP_1: 1 << 5 | 1 << 8, GROUP_2: 1 << A | 1 << B}), P)

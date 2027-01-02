@@ -16,7 +16,8 @@ makes of them (tests/flows.py):
   copied ports, some without a link; a frame that a port may not take, one that
   is trapped, a snooped multicast group;
 - a trunk group's frame is copied if OVS takes the copied port for it, and
-  nothing is copied that a port without a link would have sent;
+  nothing is copied that a port without a link would have sent, be it that only
+  rtlsim knows of that;
 - a copy passes the limits of the port it came in on and of the mirror port, and
   before that one a meter for copies alone, which lets less through at once;
 - a mirror that has nothing to copy, or nowhere to, changes no flow.
@@ -36,7 +37,7 @@ A, B, M, R = 3, 4, 5, 6		# physical. B is the port that is copied, M the mirror 
 NAME = {A: "A", B: "B", M: "M", R: "R", CPU: "switch"}
 CTRL, CONF, ISOLATION, STATES, TRUNK, LOOKUP = 0x6048, 0x604c, 0x50c0, 0x5310, 0x4f38, 0x5350
 ACCEPT, VLAN_CTRL, FILTER, LACP, TRAP_TO, RLDP = 0x4e10, 0x4e14, 0x4e18, 0x4ed4, 0x6724, 0x106c
-PASS, LIMIT_IN, LIMIT_OUT, LIMITED = 0x4c10, 0x4c18, 0x1c34, 1 << 20 | 64
+PASS, LIMIT_IN, LIMIT_OUT, LIMITED, FORCE = 0x4c10, 0x4c18, 0x1c34, 1 << 20 | 64, 0x6344
 DISABLED, BLOCKING, LEARNING = range(3)
 NINE_PORTS = os.path.join(HERE, "../../boards/keeplink_kp_9000_9xhpml_v1_2.json")
 MAC = {"A": "02:00:00:00:00:0a", "B": "02:00:00:00:00:0b", "R": "02:00:00:00:00:0d", "switch": "02:00:00:00:00:0e", "nobody": "02:00:00:00:00:99",
@@ -166,6 +167,8 @@ def by_the_rule(switch):
     both = switch(*ALL_OF_B)
     got = goes(both, B, "A", 1, down=[M]), goes(both, A, "B", down=[B]), goes(switch(*vlan(1, (A, B)), *ALL_OF_B), A, "all", down=[B])
     check(got == ("A,M:1", "-", "-"), f"to a port without a link: nothing goes out there, so there is nothing to copy {got[1:]}")
+    got = [goes(switch(*ALL_OF_B, (FORCE + 4 * B, 0x195)), A, to) for to in ("B", "all")]		# its MAC's link
+    check(got == ["-", "M"], f"B down at its own end alone, which Open vSwitch has as up: a frame to it isn't copied, and M gets a broadcast once {got}")
     apart = vlan(1, (A, B))
     got = [goes(switch(*apart, *mirror([], [B])), p, "all") for p in (A, B)]
     check(got == ["B,M", "A"], f"what B sends, and M isn't in the VLAN: a broadcast from A, but not B's own {got}")
