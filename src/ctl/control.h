@@ -99,7 +99,8 @@
 //   table dump vlan                   ok <n>, then "<vid> <word>" per VID whose
 //       entry isn't 0 (hex)
 //   table dump l2                     ok <n>, then "<idx> <a> <b> <c>" per entry
-//       present (hex; L3 multicast ones too), by index
+//       present (hex; L3 multicast ones too), by index: from 1000 on, one of the
+//       64 more places behind the 4096 (sys/tables.h)
 //   flash read <addr> <len>           ok <hex>: the flash chip's bytes (up to 64 KiB)
 //   reg hold <addr> <ormask>          ok: bits held set, to force a poll's timeout
 //       (hex): every firmware read of switch register <addr> (the SFR

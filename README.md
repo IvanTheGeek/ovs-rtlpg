@@ -32,7 +32,7 @@ whole thing behaves as a real managed switch with an IP. See
   LACP, LLDP).
 
 Not modelled: analog PHY/SerDes behaviour, line-rate throughput or latency,
-the exact L2 hash/capacity, and the boot ROM. A chip reset reloads the code,
+and the boot ROM. A chip reset reloads the code,
 restarts the CPU and puts the switch back to its start: a setting that wasn't
 saved is gone. Why some resets hang real hardware is not known; under
 `--control` (or with `--early-reset-hang`) a reset made by the application

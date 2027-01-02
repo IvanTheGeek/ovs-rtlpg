@@ -9,7 +9,7 @@ enum : u16 {
 	TBL_CTRL = 0x5cac, TBL_DATA_0 = 0x5cb0,
 	DATA_IN_A = 0x5cb8, DATA_IN_B = 0x5cbc, DATA_IN_C = 0x5cc0,
 	DATA_OUT_A = 0x5ccc, DATA_OUT_B = 0x5cd0, DATA_OUT_C = 0x5cd4,
-	L2_LRN_CNT = 0x537c, L2_LRN_PORT_CNT = 0x53ac,
+	L2_CTRL = 0x5350, L2_LRN_CNT = 0x537c, L2_LRN_PORT_CNT = 0x53ac,
 	L2_FLUSH_CTRL = 0x53d4, L2_FLUSH_CNF = 0x53dc,
 	STAT_GET = 0x0f60, STAT_V_HIGH = 0x0f64, STAT_V_LOW = 0x0f68,
 };
@@ -23,17 +23,21 @@ void switch_tables::key(const l2_entry &e, u8 mac[6], u16 *vid)
 }
 
 // The table's geometry: 4096 entries, 1024 buckets of 4 (the RTL8376
-// datasheet: a 4-way hash; the RTL8373 SDK: 4160 addresses, 4096 hashed and
-// a 64-entry CAM, not modelled), an entry's index its bucket << 2 | its way,
-// as the vendor's other switches have it (OpenWrt's rtl83xx l2.c). So every
-// entry has an index of its own, as the firmware's next-index walk assumes.
-// The bucket hash is a placeholder, not the chip's.
-static u16 l2_hash(const u8 mac[6], u16 vid)
+// datasheet: a 4-way hash), and a CAM of 64 behind them for entries whose
+// bucket is full (the RTL8373 SDK: 4160 addresses). An entry's index is its
+// bucket << 2 | its way, as the vendor's other switches have it (OpenWrt's
+// rtl83xx l2.c), and the CAM's go on from 4096. So every entry has an index of
+// its own, as the firmware's next-index walk assumes.
+// The bucket comes from the key, bits 27:0 of word B above word A: a VLAN and
+// a MAC, or a multicast group and its source. Cut into six groups of 10 bits
+// and XORed, they are the bucket on an RTL8372: that fits each of the 80
+// addresses and the two groups whose places were looked up there.
+static u16 l2_bucket(u32 a, u32 b)
 {
-	u16 h = vid;
-	for (int i = 0; i < 6; i++)
-		h = u16(h * 31 + mac[i]);
-	return h & 0x3ff;
+	u16 h = 0;
+	for (u64 key = u64(b & 0x0fffffff) << 32 | a; key; key >>= 10)
+		h ^= key & 0x3ff;
+	return h;
 }
 
 switch_tables::switch_tables(switch_core &core) : m_core(core), m_l2(L2_MAX)
@@ -115,12 +119,6 @@ switch_tables::l2_entry *switch_tables::l3mc_find(u32 a, u32 b)
 	return nullptr;
 }
 
-static u16 l3mc_hash(u32 a, u32 b)		// a bucket, as l2_hash()
-{
-	u32 h = a * 31 + (b & 0x0fffffff);
-	return u16((h ^ h >> 12 ^ h >> 24) & 0x3ff);
-}
-
 int switch_tables::lookup(const u8 mac[6], u16 vid) const
 {
 	const l2_entry *e = l2_find(mac, vid);
@@ -143,14 +141,16 @@ bool switch_tables::learn(const u8 mac[6], u16 vid, unsigned p)
 	l2_entry *e = l2_find(mac, vid);
 	if (e && (is_static(*e) || port(*e) == p))
 		return false;
+	u32 const a = (u32(mac[2]) << 24) | (mac[3] << 16) | (mac[4] << 8) | mac[5];
+	u32 const b = ((p & 3u) << 30) | (1u << 29) | (u32(vid & 0xfff) << 16) | (mac[0] << 8) | mac[1];
 	if (!e) {
-		e = l2_place(l2_hash(mac, vid));
+		e = l2_place(a, b);
 		if (!e)
-			return false;		// its bucket full: the frame is flooded
+			return false;		// no place left: the frame is flooded
 	}
 	e->present = true;
-	e->a = (u32(mac[2]) << 24) | (mac[3] << 16) | (mac[4] << 8) | mac[5];
-	e->b = ((p & 3u) << 30) | (1u << 29) | (u32(vid & 0xfff) << 16) | (mac[0] << 8) | mac[1];
+	e->a = a;
+	e->b = b;
 	e->c = (7u << 2) | (p >> 2);
 	version++;
 	return true;
@@ -174,22 +174,23 @@ switch_tables::l2_entry *switch_tables::l2_free()
 	return nullptr;
 }
 
-// A free entry in `bucket`, its index set to the first free way; none if
-// the bucket's four are taken (the frame is then flooded, not learned).
-switch_tables::l2_entry *switch_tables::l2_place(u16 bucket)
+// A free entry for a key, its index set to the first free way of its bucket,
+// or else to the first free one of the 64 behind them, unless the chip is told
+// not to use those; none if all are taken (the frame is then flooded, not
+// learned). In Realtek's driver the bit is L2_CTRL's LUTCAM_DISABLE. An
+// RTL8372 knew a fifth address of a bucket, and with the bit set it didn't.
+switch_tables::l2_entry *switch_tables::l2_place(u32 a, u32 b)
 {
-	for (u16 way = 0; way < 4; way++) {
-		u16 const idx = u16(bucket << 2 | way);
-		bool taken = false;
-		for (auto &x : m_l2)
-			if (x.present && x.idx == idx) {
-				taken = true;
-				break;
-			}
-		if (!taken) {
+	std::array<bool, L2_MAX> taken{};
+	for (auto &e : m_l2)
+		if (e.present)
+			taken[e.idx] = true;
+	int const bucket = l2_bucket(a, b) << 2, more = m_core.reg(L2_CTRL) >> 5 & 1 ? 0 : 64;
+	for (int i = 0; i < 4 + more; i++) {
+		int const idx = i < 4 ? bucket + i : L2_MORE + i - 4;
+		if (!taken[idx]) {
 			l2_entry *e = l2_free();
-			if (e)
-				e->idx = idx;
+			e->idx = u16(idx);
 			return e;
 		}
 	}
@@ -211,27 +212,32 @@ void switch_tables::l2_out(const l2_entry *e, u16 idx)
 	m_core.set_reg(DATA_OUT_B, e ? e->b : 0);
 	m_core.set_reg(DATA_OUT_C, e ? e->c : 0);
 	// Bit 12 hit, bit 13 miss: silicon sets 13 on a lookup miss and clears
-	// it on a hit or a write (measured on the 8x, RTL8373).
-	m_core.set_reg(TBL_DATA_0, (m_core.reg(TBL_DATA_0) & ~0x3fffu) | (e ? 0x1000 : 0x2000) | (idx & 0xfff));
+	// it on a hit or a write (measured on the 8x, RTL8373). Both are set for
+	// one of the 64 more places (RTL8372).
+	m_core.set_reg(TBL_DATA_0, (m_core.reg(TBL_DATA_0) & ~0x3fffu) | (e ? 0x1000 | (idx & L2_MORE) << 1 : 0x2000) | (idx & 0xfff));
 }
 
 void switch_tables::table_exec(u32 ctrl)
 {
-	u16 const idx = (ctrl >> 16) & 0xfff;
+	u16 idx = (ctrl >> 16) & 0x1fff;
 	u8 const type = ctrl >> 8;
 	bool const write = ctrl & TBL_WRITE;
 
 	if (type == TBL_VLAN) {
 		if (write) {
-			m_vlan[idx] = m_core.reg(DATA_IN_A);
+			m_vlan[idx & 0xfff] = m_core.reg(DATA_IN_A);
 			version++;
 		}
 		else
-			m_core.set_reg(DATA_OUT_A, m_vlan[idx]);
+			m_core.set_reg(DATA_OUT_A, m_vlan[idx & 0xfff]);
 		return;
 	}
 	if (type != TBL_L2_UNICAST)
 		return;
+	// Behind the last place the 64 more come again: from 0x1040 on an RTL8372
+	// found the one at 0x1000, and called it 0x1040.
+	u16 const again = idx >= L2_MAX ? idx & 0xfc0 : 0;
+	idx -= again;
 
 	u32 const d0 = m_core.reg(TBL_DATA_0);
 	u8 const method = (d0 >> 14) & 0x3;
@@ -259,9 +265,9 @@ void switch_tables::table_exec(u32 ctrl)
 				return;
 			}
 			if (!e) {
-				e = l2_place(l3mc_hash(a, b));
+				e = l2_place(a, b);
 				if (!e)
-					return;		// its bucket full
+					return;		// no place left
 			}
 			e->present = true;
 			e->a = a; e->b = b; e->c = m_core.reg(DATA_IN_C);
@@ -292,9 +298,9 @@ void switch_tables::table_exec(u32 ctrl)
 				return;
 			}
 			if (!e) {
-				e = l2_place(l2_hash(mac, vid));
+				e = l2_place(in.a, in.b);
 				if (!e)
-					return;		// its bucket full
+					return;		// no place left
 			}
 			e->present = true;
 			e->a = in.a; e->b = in.b; e->c = in.c;
@@ -333,7 +339,7 @@ void switch_tables::table_exec(u32 ctrl)
 			if (m_l2[i].idx == idx && !skip(m_l2[i]))
 				e = &m_l2[i];
 		l2_out(e, idx);
-		m_core.set_reg(TBL_DATA_0, (m_core.reg(TBL_DATA_0) & ~0x3000u) | 0x1000);
+		m_core.set_reg(TBL_DATA_0, (m_core.reg(TBL_DATA_0) & ~0x3000u) | 0x1000 | (idx & L2_MORE) << 1);
 		if (e) {
 			report("read-clears", "table: entry %03x is read with the clear bit set, and so deleted", idx);
 			e->present = false;
@@ -364,7 +370,7 @@ void switch_tables::table_exec(u32 ctrl)
 		e->c = m_core.reg(DATA_IN_C);
 		return;
 	}
-	l2_out(e, e ? e->idx : idx);
+	l2_out(e, !e ? idx : e->idx < L2_MORE ? e->idx : e->idx + again);
 }
 
 // The busy command, done now with the inputs it was started with; what the
