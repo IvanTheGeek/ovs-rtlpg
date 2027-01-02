@@ -8,9 +8,10 @@ tracks a querier port, and prunes a multicast stream to its members.
 That is built: the IGMP trap, the group entries, by IP or by MAC, and what a
 port does with an unknown group. rtlpg-tests's `net/test_igmp.py` holds it to
 what real switches did, and `net/test_igmp_gaps.py` compares the firmware's
-snooping with a Linux bridge's. Not modelled: the flood mask for unknown
-groups and the chip's own router-port mask (both below). Not tested yet:
-snooping across two switches.
+snooping with a Linux bridge's. Not modelled: the chip's flood masks, by which
+its CPU gets less than rtlsim's, its own router-port mask, and a frame whose MAC
+address isn't its group's (all below). Not tested yet: snooping across two
+switches.
 
 ## What the firmware actually does (findings)
 
@@ -61,8 +62,9 @@ rtlsim to the same table. What it showed, and what the model does about it:
   bypasses this machinery entirely under `igmp off` (LUT_IPMC_HASH clear → plain
   L2 flood), so flood-to-mask (00) and router (11) are firmware-unreachable and
   left unmodelled; the sim models the firmware-used drop (and trap via
-  CONTROLLER). An `UNKN_MC_FLD_PMSK` restricted below all-ports never happens in
-  firmware, so the sim's flood-to-all for action 00 is immaterial.
+  CONTROLLER). The firmware's `UNKN_MC_FLD_PMSK` has all front ports, so for
+  these the sim's flood-to-all for action 00 makes no difference. For the CPU it
+  does (2027-01-02, below).
 - **A trapped IGMP frame keeps its ingress tagging.** An untagged report reaches
   the CPU with no 802.1Q tag; a VID 1 or priority-tagged one keeps a tag, and
   the pre-#904 handler (which reads the EtherType right after the CPU tag)
@@ -100,6 +102,39 @@ rtlsim to the same table. What it showed, and what the model does about it:
 - #904's forwarding was measured on the 8x (RTL8373), 2026-12-02: with no
   querier known it clears `LUT_IPMC_HASH`, and every group floods, a joined
   one too (`mc_oracle.py`, `SILICON`). Not measured yet: IGMPv3.
+
+## Measured on silicon (2027-01-02)
+
+An RTL8372 with RTLPlayground's firmware, a computer each on ports 1, 2 and 3,
+and frames that came in at port 2. A router was known there, and port 1 had
+joined 239.83.75.5. What the CPU got is by the chip's own counters, of 200
+frames each; where one row has several kinds, that was counted for one or two of
+them, and the MAC address that nobody has came without an IP packet there.
+
+| IPv4 to | with the MAC address | `igmp on` | `igmp off` | the CPU |
+|---|---|---|---|---|
+| 224.0.0.251 | its own | ports 1 and 3 | ports 1 and 3 | none |
+| the group of port 1 | its own | port 1 | ports 1 and 3 | none |
+| a group that nobody has | its own | nowhere | ports 1 and 3 | none |
+| any of these | another group's, or the broadcast one | ports 1 and 3 | ports 1 and 3 | all |
+| any of these | one that nobody has | ports 1 and 3 | ports 1 and 3 | all |
+| any of these | of the computer at port 3 | port 3 | port 3 | none |
+| any of these | the switch's own | no port | no port | all |
+
+- **A frame is a multicast by IP only if its two addresses belong together:** the
+  MAC address is 01:00:5e and the low 23 bits of the IP address. If not, the chip
+  goes by the MAC address alone. The flows go by the IP address for any frame, so
+  with `--ofp` one for a single computer that carries a group's address goes to
+  the group instead. With `--nic` and in test control it goes by the MAC address.
+- **The flood masks say what the CPU gets.** There is one for each kind: an
+  address that nobody has (`0x5360`), a group by its MAC address (`0x5364`), one
+  by IPv4 (`0x5368`) and one by IPv6 (`0x536c`), and the broadcasts (`0x5370`).
+  The firmware sets the two in the middle to all front ports and leaves out the
+  CPU, bit 9; the others were at 0x3ff, all ports and the CPU. So the CPU gets
+  no IPv4 multicast but the IGMP that is trapped for it, and of IPv6 it got none
+  of 200 frames to ff02::fb. rtlsim keeps these registers and doesn't use them:
+  its CPU gets every frame that floods in its VLAN.
+- **224.0.0.0/24 floods by the same mask,** whatever `IPV4_PORT_MC_LM_ACT` says.
 
 ## The oracle for correct snooping: a Linux bridge (2026-11-16)
 
@@ -148,7 +183,8 @@ Pre-#904 firmware fails the control plane too (forwards no IGMP at all).
 | `RTL837X_L2_CTRL` bit `LUT_IPMC_HASH` | 0x5350 | groups looked up by IP, else by MAC | yes |
 | `RTL837X_IGMP_ROUTER_PORT` | 0x529c | static router-port mask | stored only |
 | `RTL837X_IGMP_TRAP_CFG` | 0x50bc | trap config | stored only |
-| `RTL837X_IPV4_UNKN_MC_FLD_PMSK` | 0x5368 | flood mask for unknown IPv4 MC | stored only: a flood goes to the VLAN's members |
+| `RTL837X_IPV4_UNKN_MC_FLD_PMSK` | 0x5368 | flood mask for unknown IPv4 MC | stored only: a flood goes to the VLAN's members, and so to the CPU, too |
+| `RTL837X_IPV6_UNKN_MC_FLD_PMSK` | 0x536c | the same for IPv6 | as above |
 
 The flows are in table 2 (`src/fabric/compiler.cpp`), above the unicast ones:
 
