@@ -190,6 +190,8 @@ void rtl837x_system::relink(unsigned p, const std::function<void()> &change)
 	bool const was = link(p) != LINK_DOWN;
 	int const down = ends_down(p);
 	change();
+	if (m_copper >> p & 1)
+		phy_status(u8(p));
 	if (was || link(p) != LINK_DOWN)
 		link_changed(p);
 	if (phy_switched && ends_down(p) != down)
@@ -207,6 +209,7 @@ void rtl837x_system::relink(unsigned p, const std::function<void()> &change)
 // some of that, too, as in RTLPlayground's issue 667, and nothing without a
 // link, as in its issue 635. 0x13's upper bits (it was heard, and more pages
 // follow) are as in its issue 489. The other end offers no pause and no EEE.
+// The PHY knows nothing of a link that the MAC forces down, and says what it has.
 void rtl837x_system::phy_status(u8 p)
 {
 	u8 const mine = m_link[p] == LINK_DOWN ? 0 : m_offer[p], both = mine & m_other[p];
@@ -349,6 +352,8 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 	if (speed != LINK_DOWN)
 		m_other[phys_port] = !(m_cages >> phys_port & 1) ? UP_TO[speed & 7] & (speed & HALF ? HALVES : 0xff)
 			: speed == UNSAID ? 0 : ONLY[speed & 7];
+	if (m_copper >> phys_port & 1)
+		phy_status(u8(phys_port));
 	if (was || link(phys_port) != LINK_DOWN)
 		link_changed(phys_port);
 }
@@ -390,8 +395,6 @@ u32 rtl837x_system::force_mac(unsigned p, u32 v)
 void rtl837x_system::link_changed(unsigned phys_port)
 {
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
-	if (m_copper >> phys_port & 1)
-		phy_status(u8(phys_port));
 	m_cpu.set_int0(true);		// the falling edge IT0 waits for; released after a slice
 	m_int0_pulse = true;
 }
