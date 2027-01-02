@@ -2,7 +2,6 @@
 #include "ctl/control.h"
 #include "ctl/symmap.h"
 #include "sys/rldp.h"
-#include "sys/rma.h"
 #include "sys/report.h"
 
 #include <algorithm>
@@ -193,7 +192,6 @@ private:
 	bool uart_matches();
 	std::string run_until(const std::vector<std::string> &w);
 	void powercut();
-	void learn(unsigned port, const std::vector<u8> &frame);
 	static std::string block(const std::vector<std::string> &lines);
 
 	control_options m_opt;
@@ -481,20 +479,6 @@ std::string controller::run_until(const std::vector<std::string> &w)
 	return answer(advance(target, nullptr, cond));
 }
 
-// Hardware learning, as the fabric does it (fabric.cpp, the learn table): a
-// frame in on a port that is forwarding or learning (MSTP_STATES 11 and 10)
-// teaches the L2 table its unicast source in its VLAN - the frame's tag, else
-// the port's PVID, also if the tag has VLAN number 0, for a priority alone.
-void controller::learn(unsigned p, const std::vector<u8> &f)
-{
-	switch_core &c = m_sys->core();
-	if (!(c.reg(0x5310) >> (2 * p) & 2))
-		return;
-	u16 const tag = f[12] == 0x81 && f[13] == 0x00 && f.size() >= 16 ? ((f[14] << 8) | f[15]) & 0xfff : 0;
-	u16 const pvid = (c.reg(u16(0x4e1c + (p >> 1) * 4)) >> ((p & 1) ? 12 : 0)) & 0xfff;
-	m_sys->tables().learn(&f[6], tag ? tag : pvid, p);
-}
-
 void controller::powercut()
 {
 	u64 const t = now();
@@ -593,26 +577,18 @@ bool controller::request(const std::string &line, std::string &reply)
 			if (p > 9)
 				throw ctl_error("port: 0-9");
 			auto f = parse_hex(w[3]);
-			// The IGMP trap, as the fabric has it (fabric/compiler.cpp): with the
-			// port's IGMP_PORT_CFG trap bits set, an untagged IGMP frame reaches
-			// the CPU as it came in, with no 802.1Q tag
-			bool const igmp = f.size() >= 24 && f[12] == 0x08 && f[13] == 0x00 && f[23] == 2 &&
-					  (m_sys->core().reg(u16(0x52a0 + 4 * p)) & 0x2a) == 0x2a;
-			rma const fate = rma_fate(m_sys->core(), f.data(), f.size());
-			if (m_sys->link(p) != rtl837x_system::LINK_DOWN && f.size() >= 14)
-				learn(p, f);
-			if (m_sys->link(p) == rtl837x_system::LINK_DOWN || fate == rma::DROP)
-				reply = "ok dropped";			// nothing arrives on a port without a link
-			else if (f.size() >= 15 && f[12] == 0x88 && f[13] == 0x99 && f[14] == 0x23) {
-				m_rldp->rx(p, f.data(), f.size());	// a loop-detection probe: the chip's
-				reply = "ok taken";
-			} else
-				{
-				bool const taken = !m_sys->held() && m_sys->nic().receive(p, f.data(), f.size(), igmp || fate == rma::TRAP);
-				if (taken)
-					m_ring_full = false;
-				reply = taken ? "ok taken" : "ok dropped";
+			bool const probe = f.size() >= 15 && f[12] == 0x88 && f[13] == 0x99 && f[14] == 0x23 && m_sys->core().reg(0x106c) & 1;
+			bool taken = false;
+			if (m_sys->link(p) == rtl837x_system::LINK_DOWN)
+				;					// nothing arrives on a port without a link
+			else if (probe) {
+				m_rldp->rx(p, f.data(), f.size());	// loop detection is on: the chip's
+				taken = true;
+			} else if (m_sys->arrive(p, f.data(), f.size())) {
+				m_ring_full = false;
+				taken = true;
 			}
+			reply = taken ? "ok taken" : "ok dropped";
 		} else if (c == "nic" && w.size() == 2 && w[1] == "stats") {
 			auto &n = m_sys->nic();
 			char b[256];

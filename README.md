@@ -64,11 +64,12 @@ While a peer is connected the firmware's clock is held to the wall clock, so
 protocol timers agree with the peer (`--no-realtime` turns that off).
 
 Both this socket and control mode's `nic inject` bypass the OVS flow
-tables. Both trap or drop BPDUs, LACP and LLDP frames as the firmware has
-the chip do; injection also checks link state and models the IGMP trap and
-learning. So a successful receive can exercise firmware even when a VLAN
-rule would block the frame. To test isolation, send traffic between front
-ports over OVS and check delivery on both allowed and blocked paths.
+tables, and go by the same rules (`src/sys/intake.h`): whether the port takes
+a frame in, by its STP state, its accepted frame types and its VLANs, whether
+the CPU gets it, by the traps, the isolation and the L2 table, and whether the
+switch learns its sender. What neither has is a way to another front port. To
+test isolation, send traffic between front ports over OVS and check delivery
+on both allowed and blocked paths.
 
 For the full switch, rtlsim is the OpenFlow controller of an OVS bridge:
 
@@ -206,7 +207,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, BPDUs, LACP and LLDP, spanning tree's port states, ageing, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, BPDUs, LACP and LLDP, spanning tree's port states, ageing, what comes in without Open vSwitch, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -228,7 +229,11 @@ beside this checkout. They use this repository's simulator and libraries
   and their source learned.
 - **`tests/stp`** has a port in each of spanning tree's states: what comes in
   and goes out there, and whether its sender is learned.
-- **`tests/chip`** has how long the switch keeps an address.
+- **`tests/chip`** has how long the switch keeps an address, and holds what
+  it does with a frame without Open vSwitch against the compiled flows, for
+  thousands of random ones.
+- **`tests/nic`** is the computer on the cable of `--nic`: whether the switch
+  learns it, forgets it, and lets it in.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 

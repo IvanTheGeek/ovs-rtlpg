@@ -55,6 +55,10 @@ public:
 	void set_link(unsigned phys_port, int speed);
 	int link(unsigned phys_port) const { return phys_port < 10 ? m_link[phys_port] : LINK_DOWN; }
 
+	// A frame comes in on a port with a link, past Open vSwitch: the L2 table learns its source and the
+	// CPU gets it, if the chip has it so (sys/intake.h). True if the CPU's NIC took it.
+	bool arrive(unsigned phys_port, const u8 *frame, size_t len);
+
 	// What drives a GPIO input pin (0-63) from outside; pins nobody drives
 	// read 1 (pulled up), so an empty SFP cage reads "no module".
 	void set_gpio(unsigned pin, bool level) { if (pin < 64) m_gpio_ext = (m_gpio_ext & ~(1ull << pin)) | (u64(level) << pin); }

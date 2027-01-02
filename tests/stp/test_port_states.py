@@ -138,6 +138,7 @@ def main():
             want, wrong, n = {}, [], 0
             for p in range(9):
                 sim.link(p)
+                reg(0x50c0 + 4 * p, 0x3f8)		# isolation: it may send to the CPU
                 for s in range(4):
                     reg(STATES, states({p: s}))
                     for tag, vid in (b"", 1), (b"\x81\x00\x00\x07", 7), (b"\x81\x00\x60\x00", 1):	# the last has a priority alone
@@ -145,13 +146,13 @@ def main():
                         taken = sim.nic_inject(p, b"\xff" * 6 + bytes((2, 0, 0, 0, 0xaa, n)) + tag + b"\x88\xb5" + bytes(46))
                         if s >= 2:
                             want[n] = p, vid
-                        if s == 3 and taken != (vid == 1):
-                            wrong.append((p, tag.hex()))
+                        if taken != (s == 3 and vid == 1):
+                            wrong.append((p, NAMES[s], tag.hex()))
             rows = [[int(w, 16) for w in l.split()] for l in sim.block("table dump l2")]
             got = {x & 0xff: (y >> 30 | (z & 3) << 2, y >> 16 & 0xfff) for _, x, y, z in rows}
             check(got == want, f"--control: of {n} senders, on each port in each state, without a tag, with one and with a priority tag, the table has the {len(want)} from a learning or forwarding port "
                                f"{sorted(set(want.items()) ^ set(got.items())) or ''}")
-            check(not wrong, f"and the CPU gets what a forwarding port has taken in, unless it is for a VLAN without the CPU {wrong or ''}")
+            check(not wrong, f"and the CPU gets what comes in on a forwarding port, unless it is for a VLAN without the CPU {wrong or ''}")
     print("test_port_states: " + ("ALL PASS" if not failures else f"{failures} FAILED"))
     return 1 if failures else 0
 

@@ -184,10 +184,11 @@ fabric, as on silicon: ARP floods reach the CPU, the reply is a packet-out.
 Reach it from the host by putting a veth or tap with an address in the same
 subnet on a front port.
 
-Until the fabric exists, `--nic PATH --nic-port N` wires one front port
-straight to the CPU over a socket (`src/sys/nic.h`): every frame from it goes
-to the CPU if its VLAN has the CPU, and the CPU's frames go to it if the
-pmask or the VLAN says so, with the VLAN's untag mask applied.
+Without the fabric, `--nic PATH --nic-port N` wires one front port straight to
+the CPU over a socket (`src/sys/nic.h`). The CPU gets a frame from it, and the
+L2 table learns its source, by the same rules that the flows are compiled from
+(`src/sys/intake.h`; so it is with `nic inject`), and the CPU's frames go to it
+if the pmask or the VLAN says so, with the VLAN's untag mask applied.
 
 ### The CPU port's ring (RTLPlayground rtl837x_nic.c, doc/CpuPort.md)
 The NIC has its own packet memory on the ASIC side, which the 8051 reaches

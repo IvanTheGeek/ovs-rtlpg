@@ -215,7 +215,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		std::copy(mac, mac + 6, l.src.begin());
 		if (q != CPU_PORT)
 			l.in_port = q + 1;	// the CPU's own: from no front port
-		if (!switch_tables::is_static(e)) {
+		if (!switch_tables::is_static(e) && !(cfg.cabled >> q & 1)) {
 			l.idle_timeout = cfg.ageing_s;
 			l.send_removed = true;
 		}

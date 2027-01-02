@@ -205,7 +205,7 @@ def main():
                 got.append(line.strip())
                 if "88cc" in line:
                     break
-            check(got == [f"NIC RX p{P} 68B 0026", f"NIC RX p{P} 72B 88cc"],
+            check(got == [f"NIC RX p{P} 68B 0026", f"NIC RX p{P} 60B dropped: not for the CPU (sys/intake.h)", f"NIC RX p{P} 72B 88cc"],
                   f"--nic: a BPDU trapped, without a VLAN tag; LACP dropped; LLDP forwarded, with one {got}")
         finally:
             p.kill()

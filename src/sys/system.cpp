@@ -1,5 +1,6 @@
 // system.cpp - see system.h.
 #include "sys/system.h"
+#include "sys/intake.h"
 #include "sys/report.h"
 
 #include <sstream>
@@ -461,6 +462,20 @@ void rtl837x_system::chip_reset()
 		"before the switch init since power-on (no write of %04x with %08x set): the chip hangs until "
 		"a power cycle, as an RTL8373 was seen to",
 		pc, bank, (unsigned long long)(us / 1000), (unsigned long long)(us % 1000), switch_init_reg, switch_init_mask);
+}
+
+bool rtl837x_system::arrive(unsigned p, const u8 *frame, size_t n)
+{
+	if (n < 14)
+		return false;
+	std::vector<u8> f(frame, frame + n);
+	f.resize(std::max<size_t>(n, 60));		// on a cable none is shorter
+	intake const in = take_in(m_core, m_tables, p, f.data());
+	if (in.learn)
+		m_tables.learn(&f[6], in.vid, p);
+	if (!in.cpu && m_nic.trace)
+		fprintf(stderr, "NIC RX p%u %zuB dropped: not for the CPU (sys/intake.h)\n", p, f.size());
+	return in.cpu && !m_held && m_nic.receive(p, f.data(), f.size(), in.as_is);
 }
 
 bool rtl837x_system::run(int cycles)

@@ -22,7 +22,8 @@
 //
 // --nic PATH --nic-port N wires physical port N straight to the CPU port,
 // through a UNIX stream socket at PATH in QEMU -netdev stream framing (see
-// net/stream.h); the port gets a 1G link unless --link says otherwise.
+// net/stream.h); the port gets a 1G link unless --link says otherwise. What
+// comes in there, and whom the switch learns, sys/intake.h decides.
 // --trace-nic logs every frame, with the CPU's busy cycles per reply.
 //
 // --ofp PATH makes rtlsim the OpenFlow controller of an OVS bridge, which
@@ -122,7 +123,6 @@
 // the program broke the flash busy rule (--check-flash-busy), 7 when a chip
 // reset hung the chip (--early-reset-hang).
 #include "sys/system.h"
-#include "sys/rma.h"
 #include "ctl/control.h"
 #include "net/stream.h"
 #include "net/openflow.h"
@@ -343,6 +343,8 @@ int main(int argc, char **argv)
 		fprintf(stderr, "rtlsim: --nic PATH and --nic-port N (physical port 0-9) go together\n");
 		return 1;
 	}
+	if (nic_path)
+		fcfg.cabled = u16(1u << nic_port);
 	board brd = board_swtg024as();
 	if (board_file) {
 		try {
@@ -387,7 +389,7 @@ int main(int argc, char **argv)
 		if (nic_rx_ring >= 0)
 			sys.nic().rx_ring_cap = unsigned(nic_rx_ring);
 		sys.tables().ageing_s = fcfg.ageing_s;
-		sys.tables().ageing_ports = ofp_path ? 0 : 0x3ff;
+		sys.tables().ageing_ports = ofp_path ? fcfg.cabled : 0x3ff;
 		if (cov_file)
 			sys.cpu().cov = &cov_bits;
 		if (powercut_after >= 0)
@@ -519,11 +521,7 @@ int main(int argc, char **argv)
 		if (stdin_open && sys.uart_idle())
 			stdin_open = pump_stdin(sys);
 		if (wire)
-			wire->poll([&](const u8 *f, size_t n) {
-				rma const fate = rma_fate(sys.core(), f, n);
-				if (fate != rma::DROP)
-					sys.nic().receive(nic_port, f, n, fate == rma::TRAP);
-			});
+			wire->poll([&](const u8 *f, size_t n) { sys.arrive(nic_port, f, n); });
 		if (ofp) {
 			ofp->poll();
 			fab->update();

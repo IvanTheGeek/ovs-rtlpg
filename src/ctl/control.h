@@ -53,16 +53,14 @@
 //       one that a reset or power cut ended is "<t>+" too, and what follows
 //       starts a new line.
 //       CRs removed; \ and bytes outside 0x20-0x7e but tab as \\ and \xHH
-//   nic inject <port> <hex>           ok taken | ok dropped (a frame on physical port,
-//       dropped if the port has no link; on a port that is forwarding or
-//       learning the L2 table learns its unicast source, as the fabric's does,
-//       and it ages out --ageing S (300) s of firmware time after its last frame;
-//       an untagged IGMP one on a port the firmware set to trap IGMP reaches
-//       the CPU as it came in, with no 802.1Q tag, as the fabric's does; so
-//       does one to a reserved multicast address the firmware has the chip
-//       trap (BPDUs, LACP, LLDP: sys/rma.h), and one it has it drop is dropped,
-//       its source learned; an RLDP probe (0x8899, protocol 0x23) goes to the chip's
-//       loop detection, sys/rldp.h, not the CPU)
+//   nic inject <port> <hex>           ok taken | ok dropped (a frame comes in on
+//       physical port. Taken: the CPU got it, or while loop detection is on the
+//       chip's RLDP engine, if it is a probe (0x8899, protocol 0x23: sys/rldp.h).
+//       Dropped: the port has no link, or doesn't take in such a frame, or it
+//       isn't for the CPU, by the rules that the fabric's flows go by as well
+//       (sys/intake.h); or the CPU's port has it off or no room, see nic stats.
+//       The L2 table learns its unicast source where a switch does, and that
+//       ages out --ageing S (300) s of firmware time after its last frame)
 //   nic stats                         ok rx <n> dropped <n> off <n> no_cpu_vlan <n>
 //       ring_full <n> tx <n> tx_dropped <n> ring <used>/<limit>: the NIC's counts
 //       since the last power-on (dropped = off + no_cpu_vlan + ring_full), and
