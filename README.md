@@ -176,7 +176,8 @@ if the firmware hasn't read the last. The protocol (one line per
 request: `run`, `run until pc=|uart=|<sym> <op> <value>`, `time`, `peek`,
 `poke`, `sym`, `uart write|read`, `nic`, `link`, `sfp`, `reg`, `phy`, `table`,
 `stat`, `flash`, `holds`, `checks`, `cov`, `reset`, `powercut`, `quit`) is in
-`src/ctl/control.h`.
+`src/ctl/control.h`. A wrong request gets an `err` and does nothing, also one
+with a number that is too large or an address that isn't there.
 
 `tests/rtlsim_ctl.py` is the Python client; its docstring has the API:
 

@@ -42,20 +42,52 @@ u64 parse_ms(const std::string &s)
 	if (whole.empty() || frac.size() > 3 || whole.find_first_not_of("0123456789") != std::string::npos ||
 	    frac.find_first_not_of("0123456789") != std::string::npos)
 		throw ctl_error("bad time (ms, up to three decimals): " + s);
+	if (whole.size() > 12)			// 31 years
+		throw ctl_error("too large: " + s);
 	u64 us = std::stoull(whole) * 1000;
 	if (!frac.empty())
 		us += std::stoull(frac + std::string(3 - frac.size(), '0'));
 	return us * 125 / 4;
 }
 
-u64 parse_num(const std::string &s)
+// Base 0 is C's: 12, 0x0c. What is over max is an error, not cut to fit
+u64 parse_num(const std::string &s, u64 max = ~0ull, int base = 0)
 {
 	char *end;
 	errno = 0;
-	unsigned long long v = strtoull(s.c_str(), &end, 0);
-	if (s.empty() || *end || errno)
+	unsigned long long v = strtoull(s.c_str(), &end, base);
+	if (s.empty() || !isxdigit(u8(s[0])) || *end)	// strtoull takes a sign
 		throw ctl_error("bad number: " + s);
+	if (errno || v > max)
+		throw ctl_error("too large: " + s);
 	return v;
+}
+
+u64 parse_hexnum(const std::string &s, u64 max)
+{
+	return parse_num(s, max, 16);
+}
+
+u32 parse_len(const std::string &s)
+{
+	u64 const n = parse_num(s);
+	if (n > 0x10000)
+		throw ctl_error("too long");
+	return u32(n);
+}
+
+unsigned parse_port(const std::string &s)
+{
+	u64 const p = parse_num(s);
+	if (p > 9)
+		throw ctl_error("port: 0-9");
+	return unsigned(p);
+}
+
+// phy hold|release <phy> <dev> <reg>: dev has 5 bits (SMI)
+u32 parse_phy_reg(const std::vector<std::string> &w)
+{
+	return switch_core::phy_key(u8(parse_num(w[2], 0xff)), u8(parse_num(w[3], 31)), u16(parse_hexnum(w[4], 0xffff)));
 }
 
 std::vector<u8> parse_hex(const std::string &s)
@@ -187,6 +219,7 @@ private:
 	void peers();
 	stop advance(u64 target, const std::function<bool()> &on_stop, const std::function<bool()> &on_slice);
 	loc parse_loc(const std::string &s) const;
+	static void inside(const loc &l, u64 len);
 	std::vector<u8> peek(const loc &l, u32 len);
 	void poke(const loc &l, const std::vector<u8> &d);
 	bool uart_matches();
@@ -341,7 +374,7 @@ controller::loc controller::parse_loc(const std::string &s) const
 	std::string const what = colon == std::string::npos ? s : s.substr(colon + 1);
 	loc l{};
 	if (!what.empty() && isdigit(u8(what[0]))) {
-		l.addr = u32(parse_num(what));
+		l.addr = u32(parse_num(what, 0xffff));
 	} else {
 		const map_symbol *m = m_map.find(what);
 		if (!m)
@@ -362,7 +395,7 @@ controller::loc controller::parse_loc(const std::string &s) const
 		sp = "c";
 	if (sp.size() > 1 && sp[0] == 'b') {
 		l.space = 'b';
-		l.bank = u8(parse_num(sp.substr(1)));
+		l.bank = u8(parse_num(sp.substr(1), 0xff));
 	} else if (sp == "x" || sp == "i" || sp == "s" || sp == "c")
 		l.space = sp[0];
 	else
@@ -370,10 +403,20 @@ controller::loc controller::parse_loc(const std::string &s) const
 	return l;
 }
 
+// Addresses don't wrap: what begins or ends outside its space is an error
+void controller::inside(const loc &l, u64 len)
+{
+	u32 const first = l.space == 's' ? 0x80 : 0, last = l.space == 's' || l.space == 'i' ? 0xff : 0xffff;
+	if (l.addr >= first && l.addr + len <= last + 1)
+		return;
+	char b[64];
+	snprintf(b, sizeof b, "%c is 0x%x-0x%x", l.space, first, last);
+	throw ctl_error(b);
+}
+
 std::vector<u8> controller::peek(const loc &l, u32 len)
 {
-	if (len > 0x10000)
-		throw ctl_error("too long");
+	inside(l, len);
 	std::vector<u8> d(len);
 	for (u32 i = 0; i < len; i++) {
 		u32 const a = l.addr + i;
@@ -390,6 +433,7 @@ std::vector<u8> controller::peek(const loc &l, u32 len)
 
 void controller::poke(const loc &l, const std::vector<u8> &d)
 {
+	inside(l, d.size());
 	for (u32 i = 0; i < d.size(); i++) {
 		u32 const a = l.addr + i;
 		switch (l.space) {
@@ -452,24 +496,19 @@ std::string controller::run_until(const std::vector<std::string> &w)
 	// <loc> <op> <value>
 	if (w.size() < 5)
 		throw ctl_error("run until <loc> <op> <value> [max <ms>]");
-	std::string spec = w[2];
-	u32 width = 0;
-	if (size_t sl = spec.rfind('/'); sl != std::string::npos) {
-		width = u32(parse_num(spec.substr(sl + 1)));
-		spec = spec.substr(0, sl);
-	}
-	loc const l = parse_loc(spec);
-	if (!width)
-		width = l.size == 1 || l.size == 2 || l.size == 4 ? l.size : 1;
+	size_t const sl = w[2].rfind('/');
+	loc const l = parse_loc(w[2].substr(0, sl));
+	u64 const width = sl != std::string::npos ? parse_num(w[2].substr(sl + 1))
+		: l.size == 1 || l.size == 2 || l.size == 4 ? l.size : 1;
 	if (width != 1 && width != 2 && width != 4)
 		throw ctl_error("width: 1, 2 or 4");
 	std::string const op = w[3];
 	if (op != "==" && op != "!=" && op != "<" && op != ">" && op != "&")
 		throw ctl_error("op: == != < > &");
-	u64 const v = parse_num(w[4]);
+	u64 const v = parse_num(w[4], (1ull << 8 * width) - 1);
 	u64 const target = now() + max_after(5);
 	auto cond = [&]() {
-		auto d = peek(l, width);
+		auto d = peek(l, u32(width));
 		u64 x = 0;
 		for (u32 i = 0; i < width; i++)
 			x |= u64(d[i]) << (8 * i);
@@ -565,7 +604,7 @@ bool controller::request(const std::string &line, std::string &reply)
 			snprintf(b, sizeof b, "ok %s 0x%04x %u", sp.c_str(), m->space == 'c' ? m->addr & 0xffff : m->addr, m->size);
 			reply = b;
 		} else if (c == "peek" && w.size() == 3) {
-			auto d = peek(parse_loc(w[1]), u32(parse_num(w[2])));
+			auto d = peek(parse_loc(w[1]), parse_len(w[2]));
 			reply = "ok " + hex(d.data(), d.size());
 		} else if (c == "poke" && w.size() == 3) {
 			poke(parse_loc(w[1]), parse_hex(w[2]));
@@ -589,9 +628,7 @@ bool controller::request(const std::string &line, std::string &reply)
 			m_uart_open = false;
 			reply = block(l);
 		} else if (c == "nic" && w.size() == 4 && w[1] == "inject") {
-			unsigned const p = unsigned(parse_num(w[2]));
-			if (p > 9)
-				throw ctl_error("port: 0-9");
+			unsigned const p = parse_port(w[2]);
 			auto f = parse_hex(w[3]);
 			// The IGMP trap, as the fabric has it (fabric/compiler.cpp): with the
 			// port's IGMP_PORT_CFG trap bits set, an untagged IGMP frame reaches
@@ -629,10 +666,8 @@ bool controller::request(const std::string &line, std::string &reply)
 				l.push_back(fmt_time(t) + " " + std::to_string(p) + " " + hex(f.data(), f.size()));
 			m_frames.clear();
 			reply = block(l);
-		} else if (c == "link" && (w.size() == 3 || w.size() == 4) && (w[2] == "up" || w[2] == "down")) {
-			unsigned const p = unsigned(parse_num(w[1]));
-			if (p > 9)
-				throw ctl_error("port: 0-9");
+		} else if (c == "link" && ((w.size() == 3 && (w[2] == "up" || w[2] == "down")) || (w.size() == 4 && w[2] == "up"))) {
+			unsigned const p = parse_port(w[1]);
 			int const sp = w[2] == "down" ? rtl837x_system::LINK_DOWN : w.size() == 4 ? parse_speed(w[3]) : 2;
 			m_links[p] = sp;
 			m_sys->set_link(p, sp);
@@ -677,27 +712,27 @@ bool controller::request(const std::string &line, std::string &reply)
 			}
 			reply = block(l);
 		} else if (c == "reg" && w.size() == 4 && w[1] == "hold") {
-			u16 const a = u16(parse_num("0x" + w[2]));
-			m_holds[a] = u32(parse_num("0x" + w[3]));
+			u32 const mask = u32(parse_hexnum(w[3], 0xffffffff));
+			m_holds[u16(parse_hexnum(w[2], 0xffff))] = mask;
 			m_sys->core().held = m_holds;
 			reply = "ok";
 		} else if (c == "reg" && w.size() == 3 && w[1] == "release") {
 			if (w[2] == "all")
 				m_holds.clear();
 			else
-				m_holds.erase(u16(parse_num("0x" + w[2])));
+				m_holds.erase(u16(parse_hexnum(w[2], 0xffff)));
 			m_sys->core().held = m_holds;
 			reply = "ok";
 		} else if (c == "phy" && w.size() == 6 && w[1] == "hold") {
-			m_phy_holds[switch_core::phy_key(u8(parse_num(w[2])), u8(parse_num(w[3])), u16(parse_num("0x" + w[4])))] =
-				u16(parse_num("0x" + w[5]));
+			u16 const mask = u16(parse_hexnum(w[5], 0xffff));
+			m_phy_holds[parse_phy_reg(w)] = mask;
 			m_sys->core().phy_held = m_phy_holds;
 			reply = "ok";
 		} else if (c == "phy" && w.size() >= 3 && w[1] == "release") {
 			if (w.size() == 3 && w[2] == "all")
 				m_phy_holds.clear();
 			else if (w.size() == 5)
-				m_phy_holds.erase(switch_core::phy_key(u8(parse_num(w[2])), u8(parse_num(w[3])), u16(parse_num("0x" + w[4]))));
+				m_phy_holds.erase(parse_phy_reg(w));
 			else
 				throw ctl_error("phy release <phy> <dev> <reg> | all");
 			m_sys->core().phy_held = m_phy_holds;
@@ -719,9 +754,9 @@ bool controller::request(const std::string &line, std::string &reply)
 				l.push_back("reg busy 5cac 1 " + std::to_string(m_tbl_busy));
 			reply = block(l);
 		} else if (c == "reg" && w.size() == 5 && w[1] == "busy") {
-			if (parse_num("0x" + w[2]) != 0x5cac || parse_num("0x" + w[3]) != 1)
+			if (parse_hexnum(w[2], 0xffff) != 0x5cac || parse_hexnum(w[3], 0xffffffff) != 1)
 				throw ctl_error("reg busy: only 5cac 1 (TBL_CTRL execute)");
-			m_tbl_busy = unsigned(parse_num(w[4]));
+			m_tbl_busy = unsigned(parse_num(w[4], 0xffffffff));
 			m_sys->tables().busy_reads = m_tbl_busy;
 			reply = "ok";
 		} else if (c == "reg" && w.size() == 3 && w[1] == "busy" && w[2] == "off") {
@@ -729,10 +764,10 @@ bool controller::request(const std::string &line, std::string &reply)
 			m_sys->tables().busy_reads = 0;
 			reply = "ok";
 		} else if (c == "stat" && w.size() == 5 && w[1] == "set") {
-			unsigned const port = unsigned(parse_num(w[2])), cnt = unsigned(parse_num(w[3]));
+			u64 const port = parse_num(w[2]), cnt = parse_num(w[3]);
 			if (port > 15 || cnt > 63)
 				throw ctl_error("stat set: port 0-15, counter 0-63");
-			m_sys->tables().set_counter(u8(port), u8(cnt), std::stoull(w[4], nullptr, 16));
+			m_sys->tables().set_counter(u8(port), u8(cnt), parse_hexnum(w[4], ~0ull));
 			reply = "ok";
 		} else if (c == "flash" && w.size() == 3 && w[1] == "wp" && (w[2] == "on" || w[2] == "off")) {
 			m_flash_wp = w[2] == "on";
@@ -761,15 +796,18 @@ bool controller::request(const std::string &line, std::string &reply)
 			}
 			reply = block(l);
 		} else if (c == "flash" && w.size() == 4 && w[1] == "read") {
-			u32 const a = u32(parse_num(w[2])), n = u32(parse_num(w[3]));
-			if (n > 0x10000)
-				throw ctl_error("too long");
+			u64 const size = m_sys->flash().size(), a = parse_num(w[2]), n = parse_len(w[3]);
+			if (a > size || a + n > size) {
+				char b[64];
+				snprintf(b, sizeof b, "the flash is 0x0-0x%x", unsigned(size - 1));
+				throw ctl_error(b);
+			}
 			std::vector<u8> d(n);
 			for (u32 i = 0; i < n; i++)
-				d[i] = m_sys->flash().byte(a + i);
+				d[i] = m_sys->flash().byte(u32(a) + i);
 			reply = "ok " + hex(d.data(), d.size());
 		} else if (c == "sfp" && w.size() == 3) {
-			unsigned const slot = unsigned(parse_num(w[1]));
+			unsigned const slot = unsigned(parse_num(w[1], ~0u));
 			std::vector<u8> e;
 			if (w[2] != "empty") {
 				e = parse_hex(w[2]);
@@ -802,8 +840,6 @@ bool controller::request(const std::string &line, std::string &reply)
 			throw ctl_error("unknown request: " + line);
 	} catch (const ctl_error &e) {
 		reply = std::string("err ") + e.what();
-	} catch (const std::logic_error &) {	// std::stoull: no number, or out of range
-		reply = "err bad number: " + line;
 	}
 	m_sys->flash().sync();
 	return true;

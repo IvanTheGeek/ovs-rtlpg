@@ -17,7 +17,9 @@
 //
 // One request per line; one reply line, "ok ..." or "err <why>", or for
 // bulk "ok <n>" and n more lines. Times in requests are ms, with up to three
-// decimals. The client stops by closing the socket or with quit.
+// decimals. What an err answers has done nothing: a number that is too large
+// isn't cut to fit, and an address doesn't wrap at the end of its space.
+// The client stops by closing the socket or with quit.
 //
 //   time                              ok <cycles> <t>
 //   run <ms>                          ok <t>, or ok halt <t> (sjmp .)
@@ -36,9 +38,10 @@
 //   sym <name>                        ok <space> 0x<addr> <size> (space as for peek;
 //                                     size: up to the next global of its area)
 //   peek <loc> <len>                  ok <hex>
-//       <loc>: <space>:<addr or symbol>, or a symbol. Spaces: x xdata, i
-//       idata (0-0xff), s SFR (as the CPU reads it), c code in the current
-//       bank, b<n> code in bank n (below 0x4000: the common code RAM)
+//       <loc>: <space>:<addr or symbol>, or a symbol, or an address in c.
+//       Spaces: x xdata, i idata (0-0xff), s SFR (0x80-0xff, as the CPU reads
+//       it), c code in the current bank, b<n> code in bank n (below 0x4000:
+//       the common code RAM)
 //   poke <loc> <hex>                  ok (x, i and s)
 //   uart write <text>                 ok; onto the wire, after what is on it: a byte
 //       arrives every character time (10 bit-times at the programmed baud

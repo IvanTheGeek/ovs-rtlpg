@@ -8,7 +8,8 @@ describes. Here each is asked for itself: its reply, and what it did, seen
 by other means (the program's memory, a switch register read as a firmware
 reads it, a frame, a file). Then:
 - a wrong one gets an err that says what is wrong with it, and does nothing:
-  every state that can be asked for is the same after all of them;
+  every state that can be asked for is the same after all of them. So does a
+  number that is too large, or an address past the end of its space;
 - what a chip reset and a power cut keep, and what they don't;
 - several requests in one packet, one in two, and a CR at the end of a line;
 - how rtlsim ends: by quit, by a client that goes away, or at the start, if
@@ -884,6 +885,76 @@ def wrong_ones(rtlsim):
             sfp 1 00 -> err an SFP EEPROM is 256 or 512 bytes
             sfp 1 zz -> err bad hex: zz
             cov dump /nonexistent/x -> err cannot write /nonexistent/x""")
+        answers(sim, "numbers that are too large, by little or by much, or have a sign, or something behind them", """
+            run 147573952589677 -> err too large: 147573952589677
+            run 99999999999999999999 -> err too large: 99999999999999999999
+            run until pc=got max 147573952589677 -> err too large: 147573952589677
+            run until total == 3 max 1000000000000 -> err too large: 1000000000000
+            run until total == 0x10000 max 1 -> err too large: 0x10000
+            run until total/1 == 256 max 1 -> err too large: 256
+            run until four == 0x100000000 max 1 -> err too large: 0x100000000
+            run until total == -1 max 1 -> err bad number: -1
+            run until total/0 == 9 max 1 -> err width: 1, 2 or 4
+            run until total/8 == 9 max 1 -> err width: 1, 2 or 4
+            run until total/4294967298 == 9 max 1 -> err width: 1, 2 or 4
+            peek total 4294967297 -> err too long
+            peek total +1 -> err bad number: +1
+            peek b256:0x4000 1 -> err too large: 256
+            nic inject 4294967300 00 -> err port: 0-9
+            link 4294967300 down -> err port: 0-9
+            link -1 up -> err bad number: -1
+            link 4 down 1g -> err unknown request: link 4 down 1g
+            reg hold 10000 1 -> err too large: 10000
+            reg hold 5cac 100000000 -> err too large: 100000000
+            reg hold -5cac 1 -> err bad number: -5cac
+            reg release 10000 -> err too large: 10000
+            reg release 14e1c -> err too large: 14e1c
+            reg busy 10000 1 3 -> err too large: 10000
+            reg busy 15cac 1 3 -> err too large: 15cac
+            reg busy 5cac 100000000 3 -> err too large: 100000000
+            reg busy 5cac 100000001 3 -> err too large: 100000001
+            reg busy 5cac 1 4294967296 -> err too large: 4294967296
+            reg busy 5cac 1 -1 -> err bad number: -1
+            phy hold 256 31 a434 1 -> err too large: 256
+            phy hold 4 32 a434 1 -> err too large: 32
+            phy hold 4 31 10000 1 -> err too large: 10000
+            phy hold 4 31 a434 10000 -> err too large: 10000
+            phy release 4 31 1a434 -> err too large: 1a434
+            stat set 1 1 ffffffffffffffff0 -> err too large: ffffffffffffffff0
+            stat set 4294967297 1 5 -> err stat set: port 0-15, counter 0-...
+            stat set 1 4294967297 5 -> err stat set: port 0-15, counter 0-...
+            stat set 1 1 12zz -> err bad number: 12zz
+            stat set 1 1 -1 -> err bad number: -1
+            stat set 1 1 10000000000000000 -> err too large: 10000000000000000
+            flash read 0 4294967297 -> err too long
+            flash read -1 1 -> err bad number: -1
+            sfp 4294967296 empty -> err too large: 4294967296
+            sfp 4294967297 empty -> err too large: 4294967297
+            sfp 257 empty -> err no SFP slot 257 on this board
+            sfp -1 empty -> err bad number: -1""")
+        answers(sim, "what begins or ends outside its space", """
+            peek x:0xffff 2 -> err x is 0x0-0xffff
+            peek x:0x10000 1 -> err too large: 0x10000
+            peek i:0xff 2 -> err i is 0x0-0xff
+            peek i:0x100 1 -> err i is 0x0-0xff
+            peek i:total 1 -> err i is 0x0-0xff
+            peek s:0x7f 1 -> err s is 0x80-0xff
+            peek s:0xff 2 -> err s is 0x80-0xff
+            peek c:0xffff 2 -> err c is 0x0-0xffff
+            peek b1:0xfffe 3 -> err b is 0x0-0xffff
+            poke x:0xfffe 010203 -> err x is 0x0-0xffff
+            poke i:0xff 0102 -> err i is 0x0-0xff
+            poke s:0x7f 01 -> err s is 0x80-0xff
+            poke s:0xf1 010203040506070809101112131415161718 -> err s is 0x80-0xff
+            run until x:0xffff/2 == 1 max 1 -> err x is 0x0-0xffff
+            flash read 0x7ffff 2 -> err the flash is 0x0-0x7ffff
+            flash read 0x80000 1 -> err the flash is 0x0-0x7ffff
+            flash read 0x100000000 1 -> err the flash is 0x0-0x7ffff""")
+        answers(sim, "the largest that there are", """
+            run until total == 3 max 999999999999.999 -> ok hit 1.000
+            run until total/1 == 0xff max 0 -> ok timeout 1.000
+            run until total == 65535 max 0 -> ok timeout 1.000
+            run until four == 0xffffffff max 0 -> ok timeout 1.000""")
         sim.s.sendall(b"\n")
         check(sim._line() == "err empty request", "an empty line: that it is")
         after = sim.state()
