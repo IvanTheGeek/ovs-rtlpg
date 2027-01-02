@@ -73,7 +73,12 @@ rtlsim to the same table. What it showed, and what the model does about it:
   with only the CPU tag and no VLAN check.
 - **L3MC table access.** A key lookup (method 0) finds the entry, at a hash
   index; index reads with methods 1 and 2 return it; the next-valid walk
-  (method 3, the `l2` command) skips L3MC entries. A lookup is exact-key:
+  (method 3, the `l2` command) skips L3MC entries. The index comes from the
+  group and the source as an address's does from its VLAN and MAC
+  (`l2_bucket()`, `src/sys/tables.cpp`). Two groups were looked up on an
+  RTL8372, and both are where that puts them: 239.83.75.2 at `0x25c`, and
+  239.83.75.1, whose row of four had addresses in it, at `0x1005`, one of the
+  64 more places. A lookup is exact-key:
   (S,G) misses when only (*,G) exists, though a stream from S still forwards
   by (*,G). On a miss DATA_OUT A/B hold the key. All modelled in
   `switch_tables` (the method-0 path used to decode the key as a MAC and never

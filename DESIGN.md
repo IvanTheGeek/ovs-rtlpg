@@ -19,9 +19,8 @@ an IP, the web UI / CLI / LLDP / LACP / STP all run from the firmware, the
 serial console is a pty. Several rtlsim instances on one OVS make a network
 of switches to test between.
 
-Non-goals: PHY/SerDes analog behaviour, line-rate or latency fidelity, L2
-table hash/capacity behaviour, the boot ROM, the stock (vendor) firmware
-(nice if it boots, not a target).
+Non-goals: PHY/SerDes analog behaviour, line-rate or latency fidelity, the
+boot ROM, the stock (vendor) firmware (nice if it boots, not a target).
 
 ## Architecture
 

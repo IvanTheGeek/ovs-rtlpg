@@ -11,8 +11,8 @@ this proves the table engine (switch_tables) the forwarding rests on.
 EXPECTED is what switch-bench (SWGT024/RTL8372) and moker81 (RTL8373) do,
 measured 2026-11-16 (see doc/igmp-multicast.md). Each probe writes/looks-up/
 deletes L3MC entries through the ASIC's own TBL engine and records the result;
-the sim must match silicon step for step. Entry hash *index* is excluded from
-the comparison (sim uses a placeholder hash; see tables.h).
+the sim must match silicon step for step. An entry's *index* is excluded from
+the comparison, since it depends on what else is in the table.
 """
 import argparse, os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))

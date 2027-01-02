@@ -19,6 +19,12 @@ import urllib.parse
 
 TBL_CTRL, TBL_DATA_0 = 0x5cac, 0x5cb0
 DATA_OUT_A, DATA_OUT_B, DATA_OUT_C = 0x5ccc, 0x5cd0, 0x5cd4
+PLACES = 0x1040		# the L2 table's: 1024 rows of 4, and 64 more for what finds its row full
+
+
+def place(d0):
+	"""The index in TBL_DATA_0. Bit 13 beside the hit (bit 12) says that it is one of the 64, from 0x1000 on."""
+	return d0 & 0xfff | (0x1000 if d0 & 0x3000 == 0x3000 else 0)
 
 
 class Switch:
@@ -73,15 +79,15 @@ class Switch:
 		while True:
 			d0 = self.regget(TBL_DATA_0)
 			self.regset(TBL_DATA_0, (d0 & ~0x4c000) | 0xc000)
-			self.regset(TBL_CTRL, ((idx & 0xfff) << 16) | 0x0401)
+			self.regset(TBL_CTRL, (idx << 16) | 0x0401)
 			d0, a, b, c = self.regget(TBL_DATA_0, DATA_OUT_A, DATA_OUT_B, DATA_OUT_C)
-			found = d0 & 0xfff
+			found = place(d0)
 			if found in seen:
 				return out
 			seen.add(found)
 			if (b >> 28) & 3:
 				out.append((found, a, b, c))
-			idx = found + 1
+			idx = (found + 1) % PLACES
 
 
 	def l3mc_lookup(self, dip, sip="0.0.0.0"):
@@ -96,7 +102,7 @@ class Switch:
 		self.regset(TBL_DATA_0, d0 & ~0x7c000)
 		self.regset(TBL_CTRL, 0x0401)
 		d0, a, b, c = self.regget(TBL_DATA_0, DATA_OUT_A, DATA_OUT_B, DATA_OUT_C)
-		return bool(d0 & 0x1000), d0 & 0xfff, a, b, c
+		return bool(d0 & 0x1000), place(d0), a, b, c
 
 	def l3mc_write(self, dip, sip="0.0.0.0", mask=0, index=0, asic=0):
 		"""Write an L3MC entry by hash (method 0), as entry_to_l3mc does:
@@ -114,7 +120,7 @@ class Switch:
 		"""Delete the entry at `idx` (method-0 write with the clear bit and the
 		index in TBL_CTRL), as the firmware's IGMP-leave does."""
 		self.regset(TBL_DATA_0, (self.regget(TBL_DATA_0) & ~0x7c000) | 0x40000)	# clear bit
-		self.regset(TBL_CTRL, ((idx & 0xfff) << 16) | 0x0403)
+		self.regset(TBL_CTRL, (idx << 16) | 0x0403)
 
 	def group_members(self, dip):
 		"""Ports in the (*,G) L3MC entry for dip, or None without one."""
@@ -126,7 +132,7 @@ class Switch:
 		bits 15:14): (d0, a, b, c)."""
 		d0 = self.regget(TBL_DATA_0)
 		self.regset(TBL_DATA_0, (d0 & ~0x4c000) | (method << 14))
-		self.regset(TBL_CTRL, ((idx & 0xfff) << 16) | 0x0401)
+		self.regset(TBL_CTRL, (idx << 16) | 0x0401)
 		return self.regget(TBL_DATA_0, DATA_OUT_A, DATA_OUT_B, DATA_OUT_C)
 
 

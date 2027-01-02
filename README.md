@@ -21,7 +21,7 @@ whole thing behaves as a real managed switch with an IP. See
   ageing.
 
 Not modelled: analog PHY/SerDes behaviour, line-rate throughput or latency,
-the exact L2 hash/capacity, and the boot ROM. A chip reset reloads the code
+and the boot ROM. A chip reset reloads the code
 and restarts the CPU. Why some resets hang real hardware is not known; under
 `--control` (or with `--early-reset-hang`) a reset made by the application
 before its switch init hangs the chip until a power cut, as the 8x's did on
