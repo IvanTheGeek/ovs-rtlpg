@@ -10,6 +10,13 @@ static std::string mac_text(const std::array<u8, 6> &m)
 	return b;
 }
 
+std::string of_meter::text() const
+{
+	char b[96];
+	snprintf(b, sizeof b, "meter=%u %s burst bands=type=drop rate=%u burst_size=%u", id, frames ? "pktps" : "kbps", rate, burst);
+	return b;
+}
+
 std::string flow::match_text() const
 {
 	char b[64];
@@ -30,13 +37,21 @@ std::string flow::match_text() const
 	if (has_src)
 		s += ",dl_src=" + mac_text(src);
 	if (has_dst)
-		s += ",dl_dst=" + mac_text(dst);
+		s += ",dl_dst=" + mac_text(dst) + (dst_mask == EXACT ? "" : "/" + mac_text(dst_mask));
 	if (eth_type >= 0) {
 		snprintf(b, sizeof b, ",dl_type=0x%04x", eth_type);
 		s += b;
 	}
 	if (ip_proto >= 0) {
 		snprintf(b, sizeof b, ",nw_proto=%d", ip_proto);
+		s += b;
+	}
+	if (arp_op >= 0) {
+		snprintf(b, sizeof b, ",arp_op=%d", arp_op);
+		s += b;
+	}
+	if (udp_dst >= 0) {
+		snprintf(b, sizeof b, ",tp_dst=%d", udp_dst);
 		s += b;
 	}
 	if (has_ipv4_src) {
@@ -73,9 +88,14 @@ std::string flow::text() const
 	s += " actions=";
 	std::string a;
 	auto add = [&a](const std::string &x) { a += (a.empty() ? "" : ",") + x; };
+	if (meter.id)
+		add("meter:" + std::to_string(meter.id));
 	for (auto &act : actions) {
+		std::string const n = std::to_string(act.arg), t = std::to_string(act.table);
 		switch (act.type) {
-		case of_action::OUTPUT: snprintf(b, sizeof b, "output:%u", act.arg); add(b); break;
+		case of_action::OUTPUT:
+			add(act.table ? "clone(resubmit(" + n + "," + t + "),output(port=" + n + ",max_len=65535))" : "output:" + n);
+			break;
 		case of_action::CONTROLLER: add("CONTROLLER:65535"); break;
 		case of_action::PUSH_VLAN: snprintf(b, sizeof b, "push_vlan:0x%04x", act.arg); add(b); break;
 		case of_action::POP_VLAN: add("pop_vlan"); break;
@@ -85,9 +105,14 @@ std::string flow::text() const
 			for (unsigned p = 0; p < 32; p++)
 				if (act.arg >> p & 1)
 					l += (l.empty() ? "" : ",") + std::to_string(p);
-			add("bundle(symmetric_l4,0,hrw,ofport,members:" + l + ")");
+			add(act.table ? "bundle_load(symmetric_l4,0,hrw,ofport,OXM_OF_METADATA[16..31],members:" + l + "),resubmit(," + t + ")"
+				      : "bundle(symmetric_l4,0,hrw,ofport,members:" + l + ")");
 			break;
 		}
+		case of_action::RESUBMIT: add("resubmit(," + n + ")"); break;
+		case of_action::MARK: add("load:0x1->OXM_OF_METADATA[" + n + "]"); break;
+		case of_action::KEEP_TAG: add("move:NXM_OF_VLAN_TCI[]->NXM_NX_REG1[0..15]"); break;
+		case of_action::KEPT_TAG: add("move:NXM_NX_REG1[0..15]->NXM_OF_VLAN_TCI[]"); break;
 		}
 	}
 	if (write_meta_mask) {

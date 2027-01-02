@@ -12,17 +12,18 @@ using namespace std::chrono_literals;
 // ingress filter, PVIDs (0x4e1c-0x4e2c), isolation (0x50c0-0x50e4), the
 // per-port IGMP config (0x52a0-0x52c4, ports 0-9) that `igmp on/off` toggles,
 // L2_CTRL (0x5350), whose LUT_IPMC_HASH bit turns the group entries on, and
-// the reserved multicast addresses' actions with the port a trap goes to, and
-// the trunk groups' members.
-static const u16 s_inputs[] = {
-	0x4e10, 0x4e14, 0x4e18, 0x4e1c, 0x4e20, 0x4e24, 0x4e28, 0x4e2c,
-	0x50c0, 0x50c4, 0x50c8, 0x50cc, 0x50d0, 0x50d4, 0x50d8, 0x50dc, 0x50e0, 0x50e4,
-	0x52a0, 0x52a4, 0x52a8, 0x52ac, 0x52b0, 0x52b4, 0x52b8, 0x52bc, 0x52c0, 0x52c4,
-	0x4f78,
-	0x5310, 0x106c,		// MSTP_STATES, RLDP on/off
-	0x5350,			// L2_CTRL
-	0x4ecc, 0x4ed4, 0x4ee8, 0x6724,	// sys/rma.h
-	0x4f38, 0x4f3c, 0x4f40, 0x4f44,	// sys/trunk.h
+// the reserved multicast addresses' actions with the port a trap goes to, the
+// trunk groups' members, port mirroring, and the limits. Each the first of n,
+// `step` apart.
+static const struct { u16 reg; u8 n = 1; u16 step = 4; } s_inputs[] = {
+	{0x4e10, 8}, {0x50c0, 10}, {0x52a0, 10}, {0x4f78},
+	{0x5310}, {0x106c},	// MSTP_STATES, RLDP on/off
+	{0x5350},		// L2_CTRL
+	{0x4ecc}, {0x4ed4}, {0x4ee8}, {0x6724},	// sys/rma.h
+	{0x4f38, 4},		// sys/trunk.h
+	{0x6048, 2},		// sys/mirror.h
+	// fabric/limits.h: a port's own, storm control's, and the chip's 64 meters
+	{0x4c10}, {0x4c18, 9}, {0x4c8c}, {0x1c34, 9, 0x400}, {0x54e4, 4}, {0x54f4, 8}, {0x5cf0, 64}, {0x5df0, 64}, {0x5ef0, 2},
 };
 
 fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
@@ -30,7 +31,9 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 {
 	m_rldp.out = [this](unsigned p, const std::vector<u8> &f) { m_of.packet_out(p, f); };
 	m_of.packet_in = [this](unsigned port, u8 table, const u8 *f, size_t n) {
-		if (table == TABLE_CLASSIFY && n >= 14 && f[12] == 0x88 && f[13] == 0x99) {
+		// with loop detection on, table 0 hands up all of its frames (compiler.cpp);
+		// with it off, one to an address that is trapped is a frame like others
+		if (table == TABLE_CLASSIFY && n >= 14 && f[12] == 0x88 && f[13] == 0x99 && (m_sys.core().reg(0x106c) & 1)) {
 			m_rldp.rx(port, f, n);
 			return;
 		}
@@ -99,8 +102,9 @@ void fabric::tick()
 std::vector<u32> fabric::inputs() const
 {
 	std::vector<u32> v;
-	for (u16 r : s_inputs)
-		v.push_back(m_sys.core().reg(r));
+	for (auto &i : s_inputs)
+		for (unsigned k = 0; k < i.n; k++)
+			v.push_back(m_sys.core().reg(u16(i.reg + k * i.step)));
 	v.push_back(m_sys.links());
 	v.push_back(m_sys.deaf());
 	return v;

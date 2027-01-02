@@ -23,8 +23,9 @@ whole thing behaves as a real managed switch with an IP. See
 - The fabric: a compiler from the chip's register state to an OpenFlow flow
   set, so OVS forwards exactly as the firmware configured the chip — VLANs,
   PVIDs, accepted frame types, the ingress filter, isolation, L2 learning and
-  ageing, STP's port states, link aggregation, and what the chip keeps for its
-  CPU or drops (IGMP, BPDUs, LACP, LLDP).
+  ageing, STP's port states, link aggregation, rate limits and storm control,
+  port mirroring, and what the chip keeps for its CPU or drops (IGMP, BPDUs,
+  LACP, LLDP).
 
 Not modelled: analog PHY/SerDes behaviour, line-rate throughput or latency,
 the exact L2 hash/capacity, and the boot ROM. A chip reset reloads the code
@@ -159,7 +160,7 @@ links at the module's speed, whatever `--link` says.
 | `--map FILE` / `--check-banks MAP` | symbols, for `--control`; report constants read through the wrong code bank |
 | `--flash-timing` | make flash erases/programs take their real time |
 | `--trace`, `--trace-sfr`, `--trace-reg`, `--trace-flash`, `--trace-nic`, `--trace-i2c`, `--trace-of`, `--trace-reset` | trace output on stderr |
-| `--print-flows` | print the compiled flow set at exit |
+| `--print-flows` | print the compiled flow set at exit, its meters first |
 | `--stats`, `--quiet` | summary counters; suppress the "unmodelled" log |
 | `--cov FILE` | write which instructions ran, for `tools/cov_report.py` |
 
@@ -221,7 +222,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, BPDUs, LACP and LLDP, link aggregation, a port's addresses when its link goes, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, BPDUs, LACP and LLDP, link aggregation, a port's addresses when its link goes, rate limits and storm control, port mirroring, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -249,9 +250,16 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/topo`**: what `tools/rtlswitch.py` plugs into an SFP cage comes with
   a module.
 - **`tests/rma`** follows BPDUs, LACP and LLDP frames through the compiled
-  flows, and by the ways around them: forwarded, trapped to the CPU, dropped.
+  flows, and by the ways around them: forwarded, trapped to the CPU, dropped,
+  and their source learned.
 - **`tests/trunk`** does the same with a trunk group: a frame goes out of one of
   its ports, and never back into it.
+- **`tests/multicast`** follows a stream to an IP multicast group in the table,
+  one that isn't, and one with an entry for a single sender.
+- **`tests/limits`** checks the meters that rate limits and storm control
+  become, which frames pass which of them, and how they reach OVS.
+- **`tests/mirror`** has what a real switch copied to its mirror port of 303
+  frames, and checks that rtlsim does the same.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 

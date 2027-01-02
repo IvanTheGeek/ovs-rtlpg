@@ -1,5 +1,7 @@
 // compiler.cpp - see compiler.h.
 #include "fabric/compiler.h"
+#include "fabric/limits.h"
+#include "sys/mirror.h"
 #include "sys/rma.h"
 #include "sys/trunk.h"
 
@@ -22,8 +24,13 @@ enum : u32 { IGMP_TRAP = 0x2a, ETH_P_IP = 0x0800, IPPROTO_IGMP = 2 };
 enum : u32 { ETH_P_RRCP = 0x8899, RLDP_EN = 0x01 };
 // Metadata: bits 9:0 the ingress port's isolation mask; bit 10 set by table 0
 // when the frame came in untagged (table 0 pushes a tag on every frame); bits
-// 13:11 the ingress port's trunk group + 1, 0 without one.
-enum : u64 { META_ISOLATION = 0x3ff, META_UNTAGGED = 0x400, META_TRUNK = 0x3800 };
+// 13:11 the ingress port's trunk group + 1, 0 without one; bit 14 when the chip
+// keeps the frame for the CPU or drops it; bits 31:16 the OpenFlow port that
+// OVS picked of a trunk group, for table 8. For a mirror port's copy, bit 37:
+// one is wanted; 38: the mirror port has the frame; 39: table 0 has seen to it;
+// 40 and up: which ports whose sent frames are copied have sent it.
+enum : u64 { META_ISOLATION = 0x3ff, META_UNTAGGED = 0x400, META_TRUNK = 0x3800, META_PICKED = 0xffff0000 };
+enum : u32 { MARK_KEPT = 14, MARK_COPY = 37, MARK_THERE = 38, MARK_SEEN = 39, MARK_SENT = 40 };
 static constexpr unsigned CPU_PORT = 9;
 
 static u16 pvid(const switch_core &core, unsigned port)
@@ -43,11 +50,15 @@ static flow make(u8 table, u16 priority)
 	return f;
 }
 
-// Out of the one port in `ports`, or of one of them: a trunk group's.
-static of_action out(u32 ports)
+// Out of the one port in `ports`, or of one of them: a trunk group's. `limited`
+// has the ports with a limit on what they send out, `noted` those of which the
+// mirror port has to know. OVS picks such a port also when it is the only one:
+// it never picks one without a link, and what doesn't go out isn't copied.
+static of_action out(u32 ports, u32 limited, u32 noted = 0)
 {
-	return ports & (ports - 1) ? of_action{of_action::ONE_OF, ports << 1}
-				   : of_action{of_action::OUTPUT, unsigned(__builtin_ctz(ports)) + 1};
+	bool const lim = ports & limited, note = ports & noted;
+	return ports & (ports - 1) || note ? of_action{of_action::ONE_OF, ports << 1, u8(lim || note ? TABLE_PICKED : 0)}
+					   : of_action{of_action::OUTPUT, unsigned(__builtin_ctz(ports)) + 1, u8(lim ? TABLE_LIMIT_OUT : 0)};
 }
 
 std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b, u16 links, u16 deaf,
@@ -65,6 +76,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	u32 up = 0;
 	for (unsigned p = 0; p < CPU_PORT; p++)
 		up |= u32(forwarding(p)) << p;
+	mirror const mir(core);
+	u32 const noted = mir.port < 0 ? 0 : 1u << mir.port | mir.out;
 	auto isolation = [&](unsigned p) -> u64 {
 		u64 m = core.reg(PORT_ISOLATION + 4 * p) & 0x3ff;
 		if (trunk_of(core, p) >= 0)
@@ -72,23 +85,36 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		for (unsigned q : ports)
 			if (!forwarding(q))
 				m &= ~(1ull << q);	// nothing leaves through a port that isn't forwarding
+		if (mir.out >> p & 1)
+			m &= ~(1ull << p);	// OVS sends nothing back, but table 8 would have it copied
 		return m;
 	};
+	u32 limited_out = 0;
+	bool storms = false, group_storms = false;
+	for (unsigned p : ports) {
+		limited_out |= u32(limit_out(core, p).id != 0) << p;
+		storms |= limit_storm(core, p, STORM_BROADCAST).id || limit_storm(core, p, STORM_UNICAST).id
+			|| limit_storm(core, p, STORM_MULTICAST).id;
+		group_storms |= limit_storm(core, p, STORM_GROUP).id != 0;
+	}
 	// A frame in the VLAN whose entry is `vl` goes to its members in `to`: the
 	// tagged ones and the CPU first, then with the tag popped the untagged
-	// ones. A trunk group is one of them, tagged as its first member is.
-	auto spread = [&](flow &f, u32 vl, u64 to) {
+	// ones. A trunk group is one of them, tagged as its first member is. First
+	// the frame passes the storm limits in `storm`, if that isn't 0.
+	auto spread = [&](flow &f, u32 vl, u64 to, u8 storm) {
 		std::vector<of_action> tag, untag;
 		u32 left = u32(to) & ((vl & VLAN_VALID) ? vl & 0x3ff : 0);
 		for (unsigned p : ports) {
 			if (!(left >> p & 1))
 				continue;
 			u32 const same = left & trunk_ports(core, p);
-			(untagged(vl, p) ? untag : tag).push_back(out(same));
+			(untagged(vl, p) ? untag : tag).push_back(out(same, limited_out, noted));
 			left &= ~same;
 		}
 		if (left >> CPU_PORT & 1)
 			tag.push_back({of_action::CONTROLLER});
+		if (storm && !(tag.empty() && untag.empty()))
+			f.actions.push_back({of_action::RESUBMIT, storm});
 		f.actions.insert(f.actions.end(), tag.begin(), tag.end());
 		if (!untag.empty())
 			f.actions.push_back({of_action::POP_VLAN});
@@ -116,11 +142,14 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		bpdu.in_port = p + 1;
 		bpdu.has_dst = true;
 		bpdu.dst = {0x01, 0x80, 0xc2, 0x00, 0x00, 0x00};
+		bpdu.meta_mask = 1ull << MARK_KEPT;	// one that is trapped has been there
 		bpdu.actions.push_back({of_action::CONTROLLER});
 		fl.push_back(bpdu);
 	}
 	// 0: the reserved multicast addresses that the firmware has the chip trap
-	// or drop (sys/rma.h), from any port and before anything else.
+	// or drop (sys/rma.h), from any port and before anything else. Then the
+	// frame goes the way of any other, for the chip to learn its source where it
+	// learns that of others, and ends in table 2.
 	for (auto &r : RESERVED_MACS) {
 		rma const act = rma_action(core, r);
 		if (act == rma::FORWARD)
@@ -128,8 +157,11 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		flow f = make(TABLE_CLASSIFY, 270);
 		f.has_dst = true;
 		f.dst = {0x01, 0x80, 0xc2, 0x00, 0x00, r.last};
+		f.meta_mask = 1ull << MARK_KEPT;
 		if (act == rma::TRAP)
 			f.actions.push_back({of_action::CONTROLLER});
+		f.actions.push_back({of_action::MARK, MARK_KEPT});
+		f.actions.push_back({of_action::RESUBMIT, TABLE_CLASSIFY});
 		fl.push_back(f);
 	}
 	// 0: with loop detection on, every RLDP probe goes to the chip's RLDP
@@ -142,6 +174,27 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		fl.push_back(r);
 	}
 
+	// 0: what comes in where the mirror port may get something of it. All else
+	// here and in the other tables is done for the frame first, and then table 9
+	// looks whether the mirror port gets a copy. It looks like what was kept last:
+	// the frame as it came in, or as table 8 has it go out.
+	for (unsigned p : ports) {
+		bool const in = mir.in >> p & 1;
+		if (!mir.from(core, p) || !(in || mir.out & ~(1u << p)))
+			continue;
+		flow f = make(TABLE_CLASSIFY, 300);
+		f.in_port = p + 1;
+		f.meta_mask = 1ull << MARK_SEEN;
+		f.actions.push_back({of_action::MARK, MARK_SEEN});
+		if (in) {
+			f.actions.push_back({of_action::MARK, MARK_COPY});
+			f.actions.push_back({of_action::KEEP_TAG});
+		}
+		f.actions.push_back({of_action::RESUBMIT, TABLE_CLASSIFY});
+		f.actions.push_back({of_action::RESUBMIT, TABLE_MIRROR});
+		fl.push_back(f);
+	}
+
 	// 0: classify
 	for (unsigned p : ports) {
 		unsigned const mode = (core.reg(REG_INGRESS) >> (2 * p)) & 3;
@@ -149,11 +202,15 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		u16 const pv = pvid(core, p);
 		u64 const trunk = u64(trunk_of(core, p) + 1) << 11;
 		u64 const meta = isolation(p) | trunk, meta_mask = META_ISOLATION | (trunk ? META_TRUNK : 0);
+		std::vector<of_action> limit;
+		if (limit_in(core, p).id)
+			limit.push_back({of_action::RESUBMIT, TABLE_LIMIT_IN});
 		if (mode != 1 && (!filter || member(tables.vlan(pv), p))) {
 			for (int tagged = 0; tagged < 2; tagged++) {	// untagged, priority-tagged
 				flow f = make(TABLE_CLASSIFY, 200);
 				f.in_port = p + 1;
 				f.vlan_vid = tagged ? flow::VID_PRESENT : 0;
+				f.actions = limit;
 				if (!tagged)
 					f.actions.push_back({of_action::PUSH_VLAN, 0x8100});
 				f.actions.push_back({of_action::SET_VID, pv});
@@ -170,6 +227,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			f.in_port = p + 1;
 			f.vlan_vid = flow::VID_PRESENT;
 			f.vlan_mask = flow::VID_PRESENT;
+			f.actions = limit;
 			f.write_meta = meta;
 			f.write_meta_mask = meta_mask;
 			f.goto_table = TABLE_LEARN;
@@ -182,6 +240,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			flow f = make(TABLE_CLASSIFY, 100);
 			f.in_port = p + 1;
 			f.vlan_vid = flow::VID_PRESENT | v;
+			f.actions = limit;
 			f.write_meta = meta;
 			f.write_meta_mask = meta_mask;
 			f.goto_table = TABLE_LEARN;
@@ -233,7 +292,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		else if (to) {
 			if (untagged(tables.vlan(vid), q))
 				d.actions.push_back({of_action::POP_VLAN});
-			d.actions.push_back(out(to));
+			d.actions.push_back(out(to, limited_out, noted));
 		}
 		fl.push_back(d);
 	}
@@ -244,6 +303,9 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	flow miss = make(TABLE_L2, 0);
 	miss.goto_table = TABLE_FLOOD;
 	fl.push_back(miss);
+	flow kept = make(TABLE_L2, 200);	// no further with what the chip keeps
+	kept.meta = kept.meta_mask = 1ull << MARK_KEPT;
+	fl.push_back(kept);
 
 	// IGMP snoop: with `igmp on` the chip traps IGMP to the CPU, which forwards
 	// it (RTLPlayground #904). Trap IGMP (IP proto 2) to the controller above
@@ -292,7 +354,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			f.vlan_vid = flow::VID_PRESENT | v;
 			f.meta = m;
 			f.meta_mask = 0x3ff;
-			spread(f, vl, m);
+			spread(f, vl, m, storms ? TABLE_STORM : 0);
 			if (!f.actions.empty())
 				fl.push_back(f);
 		}
@@ -324,7 +386,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			f.meta_mask = 0x3ff;
 			f.has_dst = true;
 			std::copy(mac, mac + 6, f.dst.begin());
-			spread(f, vl, m & mm);
+			spread(f, vl, m & mm, group_storms ? TABLE_STORM_GROUP : 0);
 			fl.push_back(f);
 		}
 	}
@@ -366,7 +428,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 				f.eth_type = ETH_P_IP;
 				f.has_ipv4_dst = true;
 				f.ipv4_dst = d;
-				spread(f, vl, m & mm);
+				spread(f, vl, m & mm, group_storms ? TABLE_STORM_GROUP : 0);
 				fl.push_back(f);	// no actions: a known group with no member here drops
 			}
 		}
@@ -404,6 +466,45 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		f.goto_table = TABLE_FLOOD;
 		fl.push_back(f);
 	}
+
+	// 4 to 7: the limits, 8: the port that was picked, and 9: the mirror port's copy.
+	// That looks as the lowest of the copied ports sends it, but the first ones to
+	// send are those with a tag. So each notes that it did, and looks for a lower one.
+	compile_limits(core, ports, fl);
+	for (unsigned p : ports) {
+		u32 const group = trunk_ports(core, p);
+		if (!(group & noted || (trunk_of(core, p) >= 0 && group & limited_out)))
+			continue;
+		flow f = make(TABLE_PICKED, 1);
+		f.meta = u64(p + 1) << 16;
+		f.meta_mask = META_PICKED;
+		of_action const send = out(1u << p, limited_out);
+		if (int(p) == mir.port)
+			f.actions.push_back({of_action::MARK, MARK_THERE});
+		if (mir.out >> p & 1) {
+			if (u64 const lower = mir.out & ((1u << p) - 1)) {
+				flow sent = f;
+				sent.actions.push_back(send);
+				fl.push_back(sent);
+				f.priority = 2;
+				f.meta_mask |= lower << MARK_SENT;
+			}
+			f.actions.push_back({of_action::MARK, MARK_COPY});
+			f.actions.push_back({of_action::MARK, MARK_SENT + p});
+			f.actions.push_back({of_action::KEEP_TAG});
+		}
+		f.actions.push_back(send);
+		fl.push_back(f);
+	}
+	if (mir.port >= 0) {
+		flow f = make(TABLE_MIRROR, 1);
+		f.meta = 1ull << MARK_COPY;
+		f.meta_mask = 1ull << MARK_COPY | 1ull << MARK_THERE;
+		f.meter = limit_copies(core, unsigned(mir.port));
+		f.actions.push_back({of_action::KEPT_TAG});
+		f.actions.push_back(out(1u << mir.port, limited_out));
+		fl.push_back(f);
+	}
 	return fl;
 }
 
@@ -416,7 +517,13 @@ std::string flows_text(const std::vector<flow> &flows)
 		rows.emplace_back(k + f.match_text(), f.text());
 	}
 	std::sort(rows.begin(), rows.end());
+	std::map<u32, std::string> meters;
+	for (auto &f : flows)
+		if (f.meter.id)
+			meters[f.meter.id] = f.meter.text();
 	std::string s;
+	for (auto &m : meters)
+		s += m.second + "\n";
 	for (auto &r : rows)
 		s += r.second + "\n";
 	return s;

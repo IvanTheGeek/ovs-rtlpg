@@ -4,8 +4,8 @@ Status: phases 1-3 built, and phase 4 (Fabric I) in large part. The switch
 runs as an OVS bridge whose flows are compiled from the chip's state: VLANs,
 PVIDs, frame types, ingress filter, isolation, L2 learning and ageing. The
 CPU port's NIC and the firmware's TCP/IP, the web UI, SFP modules and
-firmware updates all work. Next: phase 5 (STP, LAG, mirroring, meters,
-IGMP). See README.md.
+firmware updates all work. Next: phase 5 (STP, LAG, mirroring, IGMP). See
+README.md.
 
 ## Goal
 
@@ -144,9 +144,9 @@ come back if a half-applied update ever shows.
 Built (phase 4, Fabric I):
 | Table | Job | From |
 |---|---|---|
-| 0 classify | nothing from a port that is down at its own end alone; BPDUs, LACP and LLDP as the chip is told (`src/sys/rma.h`): a trapped one → the CPU alone, as it came in, a dropped one nowhere; a port that isn't forwarding takes in BPDUs only; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RMA*_CONF`, `MSTP_STATES`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
+| 0 classify | nothing from a port that is down at its own end alone; BPDUs, LACP and LLDP as the chip is told (`src/sys/rma.h`): a trapped one → the CPU alone, as it came in, a dropped one nowhere, and both on to table 2 for their source to be learned; a port that isn't forwarding takes in BPDUs only; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RMA*_CONF`, `MSTP_STATES`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
 | 1 learn | (VID, src MAC) known on this in_port → on; else also a copy to the controller | L2 table |
-| 2 L2 | trapped IGMP → the CPU alone, as the frame came in; known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, L2 table, untag mask |
+| 2 L2 | what table 0 trapped or dropped ends here; trapped IGMP → the CPU alone, as the frame came in; known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, L2 table, untag mask |
 | 3 flood | the VLAN's members the isolation mask allows: tagged ones and the CPU first, then `pop_vlan` and the untagged ones | VLAN table |
 
 **Learning lives in the chip model, not in OVS's `learn()`.** A frame from an
@@ -171,11 +171,40 @@ one alone, so that the next frame takes it to another. The frames that rtlsim
 switches itself, the CPU's and other switches' loop probes, take the lowest
 member with a link.
 
-Still to do (phase 5): mirroring, storm control and rate limits as meters,
-multicast entries and IGMP, per-port learning off, the egress tag mode
-(`VLAN_PORT_EGR_TAG`), counters from OVS stats. Unknowns: the ageing time
-register (300 s, `--ageing S` for tests), and whether a full L2 table floods
-(it does here).
+**A limit is an OVS meter** (`src/fabric/limits.h`, which also says what is
+known of the chip's and where OVS's differ): a port's rate in and out
+(`IGBW_PORT_CTRL`, `EGBW_PORT_CTRL`), and each kind of storm control
+(`STORM_CTRL` and the chip's 64 meters). The meters' flows are in tables of
+their own, where the others look by a `resubmit`, and only if a port has such a
+limit. A meter that drops a frame ends the whole action list. That is right for
+what a port takes in and for a storm. What one port sends out says nothing about
+the others, so there each output has a `clone` to itself, with the meter in it;
+and of a trunk group, `bundle_load` picks the port first. The CPU's own frames
+pass no meter. A port that drops what is over its rate lets 64 KB in at once, as
+the chip does. With flow control, and on the way out, the chip has the sender or
+the frames wait. Nothing can wait here, so a quarter of a second's worth gets
+through at once: with less, TCP doesn't come near the rate.
+
+**A mirror port's copy goes out last** (`src/sys/mirror.h`, which has the rule as
+it was measured on a switch, and what is assumed). A flow in table 0 has the
+frame go through all the others first, by a `resubmit`, and then look into table
+9. There the copy goes out, if one is wanted and the mirror port hasn't had the
+frame. Two bits in metadata say so. They are set where a frame leaves by the
+mirror port, or by one whose sent frames are copied: there `bundle_load` picks
+the port even if it is the only one, since it never picks one without a link,
+and table 8 has the marks and the output. Register 1 has the VLAN tag for the
+copy, as the frame came in or as it leaves by the copied port. Of several copied
+ports it is the lowest one's, though those with a tag send first: each has a bit
+of its own in metadata, and leaves the register alone if a lower one's is set.
+If the mirror port has a limit on what it sends out, copies pass a meter of
+their own before it: on the chip fewer of them can wait than of other frames.
+Open vSwitch has mirrors of its own, but no OpenFlow message sets them, and the
+port that such a mirror sends to gets nothing else; the chip's does.
+
+Still to do (phase 5): multicast entries and IGMP, per-port learning off, the
+egress tag mode (`VLAN_PORT_EGR_TAG`), counters from OVS stats.
+Unknowns: the ageing time register (300 s, `--ageing S` for tests), and whether
+a full L2 table floods (it does here).
 
 Note: `isolate P PORTS` writes exactly that mask, without the CPU port, so
 port P can't reach the switch's own address afterwards. That's the
@@ -435,7 +464,7 @@ floods forever.
   whether the ASIC fills in UDP checksums, whether TX DMA wraps.
 - Which registers the boot polls, and with what expected values.
 - The table-access protocol per table (`TBL_CTRL` encoding), flood-mask
-  registers, mirroring registers.
+  registers.
 - ~~Whether OVS accepts packet-out `in_port=CONTROLLER` + `resubmit`~~: it
   does (OVS 3.5, OpenFlow 1.3): the frame enters table 0 with
   `in_port=CONTROLLER` and runs through the pipeline, so "normal lookup"

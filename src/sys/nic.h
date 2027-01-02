@@ -32,7 +32,8 @@
 // unicast MAC the L2 table knows goes to its port, anything else floods its
 // VLAN (the frame's tag, or the CPU port's PVID) to the members with a peer,
 // with the VLAN's untag mask applied on egress, and to one port of a trunk
-// group (sys/trunk.h). receive() takes a frame if its VLAN has the CPU as a
+// group (sys/trunk.h). A mirror port gets its copy of any frame that the CPU
+// sends (sys/mirror.h). receive() takes a frame if its VLAN has the CPU as a
 // member; with OVS (fabric/fabric.h) the flows have already decided that, and
 // the frame comes tagged.
 #ifndef RTLSIM_NIC_H

@@ -1,5 +1,6 @@
 // rldp.cpp - see rldp.h.
 #include "sys/rldp.h"
+#include "sys/mirror.h"
 #include "sys/trunk.h"
 
 #include <algorithm>
@@ -82,12 +83,11 @@ void rldp_engine::tick()
 
 void rldp_engine::rx(unsigned port, const u8 *f, size_t n)
 {
-	if (n < 60 || f[14] != 0x23)
+	bool const probe = n >= 60 && f[14] == 0x23;
+	bool const own = probe && std::equal(m_id, m_id + 6, f + 15) && f[PROBE_PORT_BYTE];
+	forward(port, f, n, probe && !own);
+	if (!own)
 		return;
-	if (!std::equal(m_id, m_id + 6, f + 15) || !f[PROBE_PORT_BYTE]) {
-		forward(port, f, n);	// another chip's probe
-		return;
-	}
 	unsigned const from = f[PROBE_PORT_BYTE] - 1;
 	if (from >= 10)
 		return;
@@ -105,28 +105,31 @@ void rldp_engine::rx(unsigned port, const u8 *f, size_t n)
 	c.set_reg(RLDP_LOOP, c.reg(RLDP_LOOP) | both);
 }
 
-// Another chip's probe: flooded in the ingress port's PVID VLAN, as a
-// broadcast is, to the forwarding member ports its isolation mask allows.
-void rldp_engine::forward(unsigned port, const u8 *f, size_t n)
+// Another chip's probe is flooded in the ingress port's PVID VLAN, as a
+// broadcast is, to the forwarding member ports its isolation mask allows. The
+// mirror port may get a copy of it, and also of what isn't flooded.
+void rldp_engine::forward(unsigned port, const u8 *f, size_t n, bool flood)
 {
 	switch_core &c = m_sys.core();
-	if ((c.reg(0x5310) >> (2 * port) & 3) != 3)
-		return;			// came in on a port that doesn't forward
 	u32 const pv = (c.reg(0x4e1c + (port >> 1) * 4) >> ((port & 1) ? 12 : 0)) & 0xfff;
 	u32 const vl = m_sys.tables().vlan(pv);
 	u32 const iso = c.reg(0x50c0 + 4 * port);
-	if (!(vl >> 25 & 1))
-		return;
-	u16 up = 0;
+	auto forwards = [&c](unsigned q) { return (c.reg(0x5310) >> (2 * q) & 3) == 3; };
+	u16 up = 0, to = 0;
 	for (unsigned q = 0; q < 10; q++)
-		up |= u16(m_sys.link(q) != rtl837x_system::LINK_DOWN && (c.reg(0x5310) >> (2 * q) & 3) == 3) << q;
-	u16 const to = trunk_pick(c, u16(vl & iso & up & ~trunk_ports(c, port)));
+		up |= u16(m_sys.link(q) != rtl837x_system::LINK_DOWN && forwards(q)) << q;
+	if (flood && forwards(port) && vl >> 25 & 1)
+		to = trunk_pick(c, u16(vl & iso & up & ~trunk_ports(c, port)));
+	mirror const mir(c);
+	int const copy = mir.form(c, port, to);
+	if (copy >= 0)
+		to |= up & (1u << mir.port);
 	for (auto &bp : m_sys.board_info().ports) {
-		unsigned const q = bp.phys;
+		unsigned const q = bp.phys, as = copy >= 0 && int(q) == mir.port ? unsigned(copy) : q;
 		if (!(to >> q & 1))
 			continue;
 		std::vector<u8> fr(f, f + n);
-		if (!(vl >> (10 + q) & 1)) {	// a tagged member: insert the PVID's tag
+		if (as != port && !(vl >> (10 + as) & 1)) {	// a tagged member: insert the PVID's tag
 			u8 const tag[4] = {0x81, 0x00, u8(pv >> 8), u8(pv)};
 			fr.insert(fr.begin() + 12, tag, tag + 4);
 		}
