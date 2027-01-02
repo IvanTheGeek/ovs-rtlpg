@@ -27,7 +27,7 @@ STATES, TRAP_BPDU = 0x5310, {0x4ecc: 0x10, 0x6724: 9}
 OTHER = ((0x5cb8, 0x11), (0x5cbc, (Q & 3) << 30 | 1 << 29 | 1 << 16 | 0x0200), (0x5cc0, 7 << 2 | Q >> 2), (0x5cac, 4 << 8 | 3))		# an address at that one, as if learned
 # mov SCON,#50h; mov r2,#1; mov r3,#0; mov r4,#0; djnz r4,.; djnz r3,-6; djnz r2,-10; mov SBUF,#'.'; jnb RI, to the first mov r2; sjmp to itself
 DOTS, DOT_S = bytes.fromhex("759850 7a01 7b00 7c00 dcfe dbfa daf6 75992e 3098ee 80fe"), 0.0064
-ARP = b"\x08\x06" + bytes(46)
+ARP = b"\x08\x06" + bytes(28)		# as long as a request is. On a cable it has 60 bytes
 failures = 0
 
 
