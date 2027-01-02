@@ -308,8 +308,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		bool const cut_off = !(links >> q & 1) && links & trunk_ports(core, q) && !switch_tables::is_static(e);
 		if (q != CPU_PORT && trunk_of(core, q) >= 0 && !cut_off) {
 			// known on each port of its trunk group. (The chip's entry goes
-			// to the port of the last frame. This one stays, but if its own
-			// has lost its link, the next frame takes it to another.)
+			// to the port of the last frame. This one does so while each is
+			// told of, and when its own has lost its link.)
 			l.meta = u64(trunk_of(core, q) + 1) << 11;
 			l.meta_mask = META_TRUNK;
 		} else if (q != CPU_PORT)
@@ -317,6 +317,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		if (!switch_tables::is_static(e) && !(cfg.cabled >> q & 1)) {
 			l.idle_timeout = cfg.ageing_s;
 			l.send_removed = true;
+			if (e.watch)		// it has moved: sys/tables.h, learn()
+				l.actions.push_back({of_action::CONTROLLER});
 		}
 		l.goto_table = TABLE_L2;
 		fl.push_back(l);

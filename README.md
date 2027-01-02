@@ -235,8 +235,9 @@ start.
 (`ovs-vsctl set-controller BR unix:PATH`, `fail_mode=secure`): OpenFlow port N
 is physical port N − 1, each port's link follows its OVS port, and rtlsim
 installs the flows the chip's state compiles to and recompiles on any change.
-Frames from unknown sources reach rtlsim once, to be learned into the chip's
-L2 table, so the firmware's `l2` command shows what OVS forwards by. Frames for
+Frames from unknown sources reach rtlsim once, and for a while all of those from
+an address that has moved, to be learned into the chip's L2 table, so the
+firmware's `l2` command shows what OVS forwards by. Frames for
 the CPU are packet-ins; the CPU's own frames go out as packet-outs. The bridge
 is normally set up by `tools/rtlswitch.py`, not by hand.
 
@@ -322,8 +323,9 @@ for what they need, not for a time that should be enough.
   while frames pass on the wire or by Open vSwitch's count.
 - **`tests/ofp`** stands in for OVS on the OpenFlow connection: which hosts
   stay learned when OVS connects anew, that many new ones are learned at once,
-  that the flows change in one step, that a chip reset takes them back, and that
-  rtlsim reads while it waits to send.
+  that the flows change in one step, that a chip reset takes them back, that
+  rtlsim reads while it waits to send, and where a host is whose frames a loop
+  brings in at two ports at once.
 - **`tests/uart`** measures how fast typed characters come in: as fast as the
   serial line has them, and the first one takes its time as well.
 - **`tests/fw`** drives a firmware image through control mode

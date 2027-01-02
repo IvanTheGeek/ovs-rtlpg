@@ -6,9 +6,10 @@
 // - Recompiles when the VLAN or L2 table changes, or a register the compiler
 //   reads does, and hands the set to the controller, which installs the
 //   difference.
-// - A packet-in from the learn table is a frame from an unknown source: its
-//   (VID, MAC) is learned on its ingress port, once that has a link. Any other
-//   packet-in is for the CPU port's NIC.
+// - A packet-in from the learn table is a frame from an unknown source, or
+//   from an address that has moved (switch_tables::learn()): its (VID, MAC) is
+//   learned on its ingress port, once that has a link. Any other packet-in is
+//   for the CPU port's NIC.
 // - A learned entry's flow that idles out ages the entry out. Neither
 //   recompiles by itself: update(), after each poll, does it once for all.
 // - The RLDP engine (loop detection: sys/rldp.h), its probes sent by
@@ -19,6 +20,7 @@
 #include <array>
 #include <chrono>
 #include <map>
+#include <optional>
 
 #include "fabric/compiler.h"
 #include "net/openflow.h"
@@ -29,7 +31,11 @@ class fabric
 {
 public:
 	fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg = {});
-	void update();		// recompile if anything changed
+	// Recompile if anything changed: at once, but 5 ms later when it is only that
+	// an address moves again that did so before. A loop brings it back within
+	// microseconds, and then no flow changes. And a broadcast storm, with moves all
+	// the time, leaves the firmware its time.
+	void update();
 	void tick();		// from the main loop: the RLDP engine, and what came in before its link
 	bool trace = false;
 	u64 learned = 0, aged = 0, compiles = 0;
@@ -45,7 +51,8 @@ private:
 	// most on a busy machine. What comes within 100 ms of that is kept for 250 ms
 	// only, in case that the cable is back at once.
 	// While another port of its trunk group has a link, it is learned at once:
-	// what the port had learned would have stayed.
+	// what the port had learned would have stayed. And once a later frame from
+	// that address came in, on whichever port, this one counts no more.
 	struct early {
 		unsigned port;
 		u16 vid;
@@ -59,7 +66,8 @@ private:
 	of_controller &m_of;
 	fabric_config m_cfg;
 	std::vector<u32> m_last;
-	u64 m_version = ~0ull;
+	u64 m_version = ~0ull, m_moves = 0;
+	std::optional<std::chrono::steady_clock::time_point> m_waits;	// an address that moves again, until when
 	rldp_engine m_rldp;
 	of_controller::port_count m_counts[10];		// the switch's, the last time
 	u16 m_counted = 0;				// ports with a last time

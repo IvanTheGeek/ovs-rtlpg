@@ -73,7 +73,7 @@ class Ovs:
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.settimeout(60)
         self.sock.connect(path)
-        self.buf, self.flows = b"", {}
+        self.buf, self.flows, self.compiles = b"", {}, 0
         self.sync(self.message(0))
 
     @staticmethod
@@ -115,16 +115,17 @@ class Ovs:
             if kind == 3:
                 return not n
             n += 1
+            self.compiles += kind == 20		# BARRIER_REQUEST: it ends what each compile sends
             if kind == 4 and body[4:8] == b"\0\0\x08\xfd":		# a message in a bundle: a whole FLOW_MOD
                 kind, body = body[17], body[24:]
             if kind == 18 and body[:2] == b"\0\x0d":		# MULTIPART_REQUEST, PORT_DESC
                 self.sock.sendall(self.message(19, struct.pack("!HH4x", 13, 0) + self.port(P, 0) + self.port(Q, 0), xid))
             elif kind == 14 and body[17] != 3:		# FLOW_MOD: table, priority and match name a flow
                 flow = body[16:17] + body[22:24] + body[40:40 + int.from_bytes(body[42:44], "big")]
-                if body[17] == 0:		# an add: its cookie, and OFPFF_SEND_FLOW_REM
-                    self.flows[flow] = body[:8], body[37] & 1
+                if body[17] == 0:		# an add: its cookie, OFPFF_SEND_FLOW_REM, and its instructions
+                    self.flows[flow] = body[:8], body[37] & 1, body[40 + int.from_bytes(body[42:44], "big"):]
                 elif flow in self.flows:		# a strict delete, which OVS reports as it does ageing: FLOW_REMOVED, OFPRR_DELETE
-                    cookie, tell = self.flows.pop(flow)
+                    cookie, tell, _ = self.flows.pop(flow)
                     if tell:
                         match = flow[3:] + bytes(-(len(flow) - 3) % 8)
                         self.sock.sendall(self.message(11, cookie + flow[1:3] + b"\2" + flow[:1] + bytes(28) + match))
