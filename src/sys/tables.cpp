@@ -195,10 +195,11 @@ void switch_tables::l2_out(const l2_entry *e, u16 idx)
 	m_core.set_reg(DATA_OUT_A, e ? e->a : 0);
 	m_core.set_reg(DATA_OUT_B, e ? e->b : 0);
 	m_core.set_reg(DATA_OUT_C, e ? e->c : 0);
-	// Bit 12 hit, bit 13 miss: silicon sets 13 on a lookup miss and clears
-	// it on a hit or a write (measured on the 8x, RTL8373). Both are set for
-	// one of the 64 more places (RTL8372).
-	m_core.set_reg(TBL_DATA_0, (m_core.reg(TBL_DATA_0) & ~0x3fffu) | (e ? 0x1000 | (idx & L2_MORE) << 1 : 0x2000) | (idx & 0xfff));
+	// Bit 12: found. Bits 13 and 11:0: the index, for one of the 64 more places
+	// with bit 13 (RTL8372). Silicon sets 13 alone on a lookup miss, too, which
+	// reads as the first of these, and clears it on a hit or a write (measured
+	// on the 8x, RTL8373).
+	m_core.set_reg(TBL_DATA_0, (m_core.reg(TBL_DATA_0) & ~0x3fffu) | (e ? 0x1000 : 0) | (idx & L2_MORE) << 1 | (idx & 0xfff));
 }
 
 void switch_tables::table_exec(u32 ctrl)
@@ -245,7 +246,7 @@ void switch_tables::table_exec(u32 ctrl)
 						x.present = false;
 						break;
 					}
-				l2_out(nullptr, 0);
+				l2_out(nullptr, L2_MORE);
 				return;
 			}
 			if (!e) {
@@ -261,7 +262,7 @@ void switch_tables::table_exec(u32 ctrl)
 		if (e)
 			l2_out(e, e->idx);
 		else {
-			l2_out(nullptr, 0);
+			l2_out(nullptr, L2_MORE);
 			m_core.set_reg(DATA_OUT_A, a);
 			m_core.set_reg(DATA_OUT_B, b);
 		}
@@ -296,7 +297,7 @@ void switch_tables::table_exec(u32 ctrl)
 				e->present = false;
 			return;
 		}
-		l2_out(e, e ? e->idx : 0);
+		l2_out(e, e ? e->idx : L2_MORE);
 		if (!e) {
 			// a miss leaves the key in DATA_OUT A/B, C zero (as for L3MC)
 			m_core.set_reg(DATA_OUT_A, in.a);
@@ -311,9 +312,10 @@ void switch_tables::table_exec(u32 ctrl)
 	// groups by their MAC address, 5 for those by their IP address (L3MC), 6 for
 	// both, and 7 for the unicast addresses of the port in bits 22:19. And 1 is
 	// for the entry at idx itself. Silicon skips L3MC entries in 3, and returns
-	// them in 1 and 2. On an RTL8372 a walk in 6 found a group alone among many
-	// addresses, and one in 4 none when there was one by its IP address. What 1
-	// says of an empty place is assumed: not found.
+	// them in 1 and 2. On an RTL8372 each of 2 and 4 to 7 gave what its name says,
+	// and a walk that found nothing had gone once round: it ended at the place
+	// before idx. 1 ended at idx. What the words are then isn't modelled: those of
+	// the entry that was there last, and here 0.
 	l2_sort();
 	int n = 0;
 	while (n < L2_MAX && m_l2[n].present)
@@ -340,7 +342,7 @@ void switch_tables::table_exec(u32 ctrl)
 			if (m_l2[i].idx == idx && !skip(m_l2[i]))
 				e = &m_l2[i];
 		l2_out(e, idx);
-		m_core.set_reg(TBL_DATA_0, (m_core.reg(TBL_DATA_0) & ~0x3000u) | 0x1000 | (idx & L2_MORE) << 1);
+		m_core.set_reg(TBL_DATA_0, m_core.reg(TBL_DATA_0) | 0x1000);
 		if (e) {
 			report("read-clears", "table: entry %03x is read with the clear bit set, and so deleted", idx);
 			e->present = false;
@@ -371,7 +373,8 @@ void switch_tables::table_exec(u32 ctrl)
 		e->c = m_core.reg(DATA_IN_C);
 		return;
 	}
-	l2_out(e, !e ? idx : e->idx < L2_MORE ? e->idx : e->idx + again);
+	u16 const end = method == 1 ? idx + again : (idx + again ? idx + again : L2_MAX) - 1;
+	l2_out(e, !e ? end : e->idx < L2_MORE ? e->idx : e->idx + again);
 }
 
 // The busy command, done now with the inputs it was started with; what the
