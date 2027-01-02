@@ -54,6 +54,8 @@ none does, the fault is likely in this branch.
 | The flash size in a board file is the one on RTLPlayground's pages, where `tools/mkboard.py` reads it now; it was assumed to be 2 MB, which was wrong in 21 files. Ten of them have 512 KB, with which RTLPlayground's firmware can't be updated from its web page | `flash-sizes`, on top of `board-files` | |
 | Board files for the six machines RTLPlayground has added since | `board-files-2`, on top of `flash-sizes` | |
 | `--control`: a bad number is an `err` reply, and a client that goes away ends rtlsim with exit code 0 | `control-bad-number` | |
+| `--control`: a request with a number that doesn't fit, or an address outside its space, is an `err` reply and does nothing. It was cut to fit, so that `link 4294967300 down` took port 4 down. A power cut doesn't read the files of `--sfp` and `--flash-secreg` again, without which rtlsim ended. And the firmware's own chip reset ends the line of output it was at, as the `reset` request does | `control-refuses`, on top of `control-tests` | |
+| `--control`, `--nic` and `--ofp`: a path that names another file doesn't delete that file. `rtlsim --control fw.bin`, with the socket forgotten, deleted the image | `socket-keeps-files` | |
 | `--link` and test control's `link` name the best speed of a cable's other end, and with `10m-half` and `100m-half` one that has half duplex only; a board file's `"speed": "10g"` is a copper port with a 10G PHY | `phy-negotiation` | |
 | What `rtlswitch.py` and the switch VM have on an SFP cage's port comes with a module, and rtlsim says so if there is a cable in an empty cage | `sfp-link` | |
 | `tools/mksfp.py` makes modules for 2.5G and 100M, too, and those of `rtlswitch.py` and the switch VM are for the speed that `--link` or `SFP1=` has; `--link PORT=up` is a cable without a speed | `sfp-speed` | |
@@ -75,6 +77,7 @@ none does, the fault is likely in this branch.
 
 | Change | Branch | Pull request |
 |---|---|---|
+| `tests/ctl`: each request of `--control` in each of its forms, and what a wrong one gets | `control-tests`, on top of `control-bad-number` | |
 | `tests/chip`: the VLAN and address tables, the flash's commands, and where the CPU's frames go | `chip-tests` | |
 | `tests/chip`: Open vSwitch's flows follow the address table, whichever way the firmware changes it | `flows-follow-table`, on top of `read-with-clear` and `link-down-forgets` | |
 | `tests/multicast`: where an IP multicast stream goes | `multicast-tests`, on top of `trunk-groups` | |
