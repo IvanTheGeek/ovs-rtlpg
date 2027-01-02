@@ -735,6 +735,20 @@ def ran(path):
     return {a for a in range(8 * len(common)) if common[a >> 3] >> (a & 7) & 1}, sum(b.bit_count() for p in parts.values() for b in p)
 
 
+def own_reset(rtlsim):
+    sim = Ctl(rtlsim, "--trace-reset", stderr=subprocess.PIPE)
+    sim.uart_write("1\n2\nabR")			# it sends the R back, too, and resets the chip
+    sim.run(1)
+    sim.uart_write("cd\n")
+    sim.run(1)
+    got = [x[1:] for x in sim.uart_read()]
+    sim.close()
+    said = sim.p.stderr.read().decode()
+    sim.p.stderr.close()
+    check(got == [("1", True), ("2", True), ("abR", False), ("cd", True)], f"the firmware's own chip reset ends the line it was at, as the request does {got}")
+    check(re.fullmatch(r"rtlsim: chip reset 1 at pc 0x01[0-9a-f]{2}, after 2 UART lines, before setup_clock\(\)\n", said), f"and --trace-reset says after how many {said!r}")
+
+
 def files_of_the_command_line(rtlsim):
     d = Ctl.files
     image, other = bytes(range(256)), bytes(256)
@@ -1070,7 +1084,7 @@ def main():
                            ("program.rst", LISTING.encode())):
             with open(os.path.join(d, name), "wb") as f:
                 f.write(what)
-        for test in (running, cut_up, memory, uart, frames, learned, links, registers, flash_and_modules, flash_times, restarts, files_of_the_command_line,
+        for test in (running, cut_up, memory, uart, frames, learned, links, registers, flash_and_modules, flash_times, restarts, own_reset, files_of_the_command_line,
                      coverage_and_banks, wrong_ones, talking, described):
             test(a.rtlsim)
     print("test_every_request: " + ("ALL PASS" if not failures else f"{failures} FAILED"))

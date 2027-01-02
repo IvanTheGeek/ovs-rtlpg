@@ -248,6 +248,7 @@ private:
 	std::vector<uart_line> m_uart;		// since the last uart read
 	std::string m_uart_text;		// the same, for run until uart
 	bool m_uart_open = false;		// the last line is unfinished
+	u64 m_uart_resets = 0;			// chip resets before its last byte
 	regex_t *m_uart_re = nullptr;		// while running until it matches
 
 	bool m_capture = false;
@@ -288,6 +289,9 @@ void controller::attach()
 			m_sys->uart_lines++;
 		if (c == '\r')
 			return;
+		if (m_uart_resets != m_sys->resets)	// a chip reset ended the line, the firmware's own too
+			m_uart_open = false;
+		m_uart_resets = m_sys->resets;
 		if (!m_uart_open) {
 			m_uart.push_back({now(), "", false});
 			m_uart_open = true;
@@ -826,7 +830,6 @@ bool controller::request(const std::string &line, std::string &reply)
 				throw ctl_error("cannot write " + w[2]);
 			reply = "ok";
 		} else if (c == "reset" && w.size() == 1) {
-			m_uart_open = false;
 			m_sys->chip_reset();
 			reply = "ok " + fmt_time(now());
 		} else if (c == "powercut" && w.size() == 1) {
