@@ -11,7 +11,8 @@ First the test is the cable's other end, and sends each message itself:
 - rtlsim answers, and says by itself what the port offers whenever its firmware
   has it begin: as it starts, with each speed and duplex, or switched off. A MAC
   whose link is forced down is no news for the other end, nor is a chip reset: the
-  PHY goes on;
+  PHY goes on. But the setting is gone with the reset, and so the port offers all
+  once it begins anew;
 - an SFP cage's port offers the speed of its SerDes's mode, and nothing without
   a module, or after a chip reset. A copper module offers all up to its speed,
   whatever the SerDes does;
@@ -213,6 +214,12 @@ def copper(here, there):
                       ("half a setting", [], "2500f"), ("MAC down", [], forced), ("MAC free", [], "2500f"), ("anew", [(BEGINS, 0x04)], "100h"), ("auto", *full), ("chip reset", [], "2500f")],
               f"switched off and on, set while it is off, a cable test, and anew; a setting that hasn't started, its MAC's link forced down and free, all three of which "
               f"it doesn't say; that setting started, and all again; and a chip reset, of which it has nothing to say {got}")
+        got = []
+        for what in "100", "chip reset", "off", "on", "off", "chip reset":
+            sim.do(what, "nothing")
+            got.append((what, end.heard(), sim.look().link()))
+        check(got == [("100", [(BEGINS, 0x0c)], "100f"), ("chip reset", [], "100f"), ("off", *none), ("on", *full), ("off", *none), ("chip reset", *full)],
+              f"set to 100M, and a chip reset: it says nothing, and all once it is switched off and on. Switched off, and a chip reset: it begins, with all {got}")
 
 
 def cages(d, here, there):
@@ -380,6 +387,14 @@ def two(d, here, there):
             if got != (best(OFFERS[s] & OFFERS[t]),) * 2:
                 wrong.append((s, t, got))
         check(not wrong, f"each of the {len(OFFERS) ** 2} pairs of their speeds and duplexes: the same at both, the best that they have in common {wrong[:4]}")
+        got = []
+        b.do("auto", "nothing")
+        for what in "100", "chip reset", "off", "on":
+            a.do(what, "nothing")
+            b.do("nothing")
+            got.append((a.look().link(), b.look().link(), b.look().others()))
+        check(got == [("100f", "100f", listed(0x0c))] * 2 + [(None, None, []), ("2500f", "2500f", listed(ALL))],
+              f"one of them set to 100M, and a chip reset: both keep that link until its PHY has been off and on, as a firmware does it at its start; then 2.5G at both {got}")
         a.do("100", "nothing")
         b.do("auto", "nothing")
         a.look(), b.look()
