@@ -137,7 +137,9 @@
 // µs, a controller command (status, write enable, program) 1 µs, a data
 // read 8 µs: fitted to the 8x, where a 4-byte flash_write_bytes() takes
 // 49-55 µs and a 256-byte one 1.71 ms (sys/flashctl.h); a 64K block erase
-// 150 ms. While it is busy the bank window reads 0x00 (as the 8x's does) and every fetch, movc or
+// 150 ms. A chip whose datasheet's times sys/flashctl.cpp has takes those
+// instead: a W25Q40CL erases a sector in 30 ms. While it is busy the bank
+// window reads 0x00 (as the 8x's does) and every fetch, movc or
 // movx read from it is a violation: checks lists the first of each
 // operation as flash-busy, with PC, PSBANK, SP and the firmware time. A power
 // cut while an operation is in flight leaves it done in part, in proportion

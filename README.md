@@ -173,9 +173,10 @@ The UART belongs to the socket, not stdin/stdout, and runs at the baud rate
 the firmware programmed (87 µs a character at 115200): TI a character time
 after each SBUF write, and input one character at a time, lost as on an 8051
 if the firmware hasn't read the last. The protocol (one line per
-request: `run`, `run until pc=|uart=|<sym> <op> <value>`, `peek`, `poke`,
-`sym`, `uart write|read`, `nic`, `link`, `checks`, `reset`, `powercut`,
-`quit`) is in `src/ctl/control.h`.
+request: `run`, `run until pc=|uart=|<sym> <op> <value>`, `time`, `peek`,
+`poke`, `sym`, `uart write|read`, `nic`, `link`, `sfp`, `reg`, `phy`, `table`,
+`stat`, `flash`, `holds`, `checks`, `cov`, `reset`, `powercut`, `quit`) is in
+`src/ctl/control.h`.
 
 `tests/rtlsim_ctl.py` is the Python client; its docstring has the API:
 
@@ -204,7 +205,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, control mode's requests, flash busy, coverage, the flash model, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -216,8 +217,9 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/isa`** builds each program with SDCC (small/medium/large/stack-auto)
   and compares rtlsim's output with the host build's.
 - **`tests/bank`** exercises code and constants in BANK1-3 called across banks.
-- **`tests/ctl`** makes a control-mode client's mistakes: a bad number, a
-  client that goes away.
+- **`tests/ctl`** asks for each of control mode's requests, in each of its
+  forms, and makes a client's mistakes: wrong requests, a bad number, a client
+  that goes away.
 - **`tests/flashbusy`** checks the rule that banked code doesn't run while
   the flash is busy, and **`tests/cov`** the coverage dump.
 - **`tests/fw`** drives a firmware image through control mode
