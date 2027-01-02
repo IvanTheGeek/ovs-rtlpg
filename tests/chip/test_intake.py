@@ -14,8 +14,8 @@ frames of all kinds on all ports, and compares for each:
 - the address table with the senders that the flows have learned, and in which VLAN.
 
 The flows can't say what becomes of a loop probe, nor of a frame that is too short for a
-cable, so those are looked at by themselves. That --nic has the same rules is in
-tests/nic/test_cable.py.
+cable or whose sender is a group, so those are looked at by themselves. That --nic has
+the same rules is in tests/nic/test_cable.py.
 """
 import argparse, collections, ipaddress, os, random, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -184,16 +184,16 @@ def compare(rtlsim, d, seed):
 
 def alone(rtlsim, d):
     """What the flows can't say. With loop detection off and on: a loop probe, one with a VLAN tag, and a frame of the same
-    type that isn't one. Then the first bytes of a frame with a tag. Each: (was it taken, did the CPU get it, where was its
-    sender learned)"""
+    type that isn't one. Then the first bytes of a frame with a tag, and frames from a group's address and from one that
+    isn't a group's. Each: (was it taken, did the CPU get it, where was its sender learned)"""
     image, fates = os.path.join(d, "alone.bin"), []
     write_image(image, SWITCH, LOOP)
     with Chip(image, board=BOARD, rtlsim=rtlsim, args=["--quiet"]) as sim:
         sim.run(10)
         sim.link(4)
 
-        def comes(vid, kind, rest, size=None):
-            src = f"02:00:00:01:00:{len(fates):02x}"
+        def comes(vid, kind, rest, size=None, first="02:00"):
+            src = f"{first}:00:01:00:{len(fates):02x}"
             took = sim.nic_inject(4, on_the_wire(ALL, vid, 0, kind, rest, {"src": src})[:size])
             fates.append((took, mac(src) in sim.fetch(), sim.learned().get(mac(src))))
         for on in 0, 1:
@@ -202,6 +202,8 @@ def alone(rtlsim, d):
                 comes(vid, 0x8899, bytes((protocol, 1, 2, 3, 4, 5, 6)) + bytes(39))
         for size in 13, 14, 15, 16, 18:
             comes(0x101, 0x88b5, bytes(42), size)
+        for first in "03:00", "02:01":
+            comes(None, 0x88b5, bytes(46), first=first)
     return fates
 
 
@@ -216,13 +218,14 @@ def main():
         check(not wrong, f"{sum(fates.values())} frames into {SETUPS} switches: the CPU gets what the flows say, and the table has the senders that they learn; {len(wrong)} don't "
                          f"({', '.join(f'{n} {what}' for what, n in sorted(fates.items()))}) {wrong[:3] or ''}")
         check(len(fates) == 6 and min(fates.values()) >= 20, "and there were enough of each kind")
-        off, on, short = (fates := alone(a.rtlsim, d))[:3], fates[3:6], fates[6:]
+        off, on, short, group = (fates := alone(a.rtlsim, d))[:3], fates[3:6], fates[6:11], fates[11:]
         every = True, True, (4, 1)
         check(off == [every] * 3, f"loop detection off: a loop probe is a frame like any other {off}")
         check(on == [(True, False, None), (False, False, None), every],
               f"on: the chip keeps it, and its sender isn't learned. A frame of the same type that isn't a probe goes on as ever {on}")
         check(short == [(False, False, None), every, (False, False, (4, 0x100)), (False, False, (4, 0x101)), (False, False, (4, 0x101))],
               f"13, 14, 15, 16 and 18 bytes of one with a tag for VLAN 257: too short to be one, and zeros up to 60 bytes, as on a cable {short}")
+        check(group == [(True, True, None), every], f"a sender that is a group's address isn't learned {group}")
     print("test_intake: " + ("ALL PASS" if not failures else f"{failures} FAILED"))
     return 1 if failures else 0
 
