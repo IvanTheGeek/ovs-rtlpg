@@ -178,6 +178,7 @@ def by_index(rtlsim):
 def kinds(rtlsim):
     """Each of the methods 1 to 7, in a table that has an entry of each kind"""
     with Tables(rtlsim) as c:
+        check(c.do(0, NEXT) == (MISS | 0x03f, (0, 0, 0)), "a walk through an empty table: nothing, and it ends at the last index")
         kinds = (("one", entry(A, 1, 4)), ("static", entry(B, 1, 9, static=1)), ("by IP", group("239.1.2.3", 1 << 4)), ("by MAC", entry("01:00:5e:01:02:04", 1, 4)))
         names = {(c.do(WRITE, BY_MAC, w)[0] & 0xfff, w): name for name, w in kinds}
         there = {i: w for i, w in names}
