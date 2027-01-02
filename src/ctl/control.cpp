@@ -1,6 +1,7 @@
 // control.cpp - see control.h.
 #include "ctl/control.h"
 #include "ctl/symmap.h"
+#include "net/unix_socket.h"
 #include "sys/rldp.h"
 #include "sys/report.h"
 
@@ -839,7 +840,7 @@ int control_main(const control_options &opt, std::unique_ptr<rtl837x_system> sys
 		return 1;
 	}
 	strcpy(a.sun_path, opt.path);
-	unlink(opt.path);
+	unlink_socket(opt.path);
 	if (ls < 0 || bind(ls, (struct sockaddr *)&a, sizeof a) < 0 || listen(ls, 1) < 0) {
 		fprintf(stderr, "rtlsim: cannot listen on %s: %s\n", opt.path, strerror(errno));
 		return 1;

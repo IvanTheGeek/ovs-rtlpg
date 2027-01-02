@@ -1,5 +1,6 @@
 // openflow.cpp - see openflow.h. Layouts from the OpenFlow 1.3.5 spec.
 #include "net/openflow.h"
+#include "net/unix_socket.h"
 
 #include <cerrno>
 #include <cstdio>
@@ -130,7 +131,7 @@ of_controller::of_controller(const std::string &path) : m_path(path)
 	if (path.size() >= sizeof sa.sun_path)
 		throw std::runtime_error("socket path too long: " + path);
 	strcpy(sa.sun_path, path.c_str());
-	unlink(path.c_str());
+	unlink_socket(path);
 	m_listen = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
 	if (m_listen < 0 || bind(m_listen, (sockaddr *)&sa, sizeof sa) < 0 || listen(m_listen, 1) < 0)
 		throw std::runtime_error("cannot listen on " + path + ": " + strerror(errno));

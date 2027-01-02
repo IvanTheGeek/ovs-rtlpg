@@ -161,6 +161,9 @@ links at the module's speed, whatever `--link` says.
 | `--stats`, `--quiet` | summary counters; suppress the "unmodelled" log |
 | `--cov FILE` | write which instructions ran, for `tools/cov_report.py` |
 
+Where rtlsim is to listen (`--nic`, `--ofp`, `--control`), the socket that an
+earlier run has left makes room. Any other file stays, and rtlsim doesn't start.
+
 `--ofp PATH` makes rtlsim the controller of an OVS bridge
 (`ovs-vsctl set-controller BR unix:PATH`, `fail_mode=secure`): OpenFlow port N
 is physical port N − 1, each port's link follows its OVS port, and rtlsim
@@ -219,7 +222,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, the sockets' paths, flash busy, coverage, the flash model, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -231,6 +234,7 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/isa`** builds each program with SDCC (small/medium/large/stack-auto)
   and compares rtlsim's output with the host build's.
 - **`tests/bank`** exercises code and constants in BANK1-3 called across banks.
+- **`tests/ctl`** gives rtlsim a socket's path where there is a file already.
 - **`tests/flashbusy`** checks the rule that banked code doesn't run while
   the flash is busy, and **`tests/cov`** the coverage dump.
 - **`tests/fw`** drives a firmware image through control mode
