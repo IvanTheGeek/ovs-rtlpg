@@ -311,10 +311,10 @@ void switch_tables::table_exec(u32 ctrl)
 	if (clear && !write) {
 		// An RTL8372 deletes on a read, too, if the clear bit is still set from
 		// a delete: it answers for idx itself, as if found also when it is
-		// empty, and takes out what is there, a static entry as well (seen with
-		// method 3; that it leaves an L3MC entry there alone is assumed).
+		// empty, and takes out what is there, whatever the method is for: a
+		// static entry as well, and a multicast group by its IP address.
 		for (int i = 0; i < n; i++)
-			if (m_l2[i].idx == idx && !skip(m_l2[i]))
+			if (m_l2[i].idx == idx)
 				e = &m_l2[i];
 		l2_out(e, idx);
 		m_core.set_reg(TBL_DATA_0, (m_core.reg(TBL_DATA_0) & ~0x3000u) | 0x1000);
