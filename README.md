@@ -94,11 +94,12 @@ While a peer is connected the firmware's clock is held to the wall clock, so
 protocol timers agree with the peer (`--no-realtime` turns that off).
 
 Both this socket and control mode's `nic inject` bypass the OVS flow
-tables. Both trap or drop BPDUs, LACP and LLDP frames as the firmware has
-the chip do; injection also checks link state and models the IGMP trap and
-learning. So a successful receive can exercise firmware even when a VLAN
-rule would block the frame. To test isolation, send traffic between front
-ports over OVS and check delivery on both allowed and blocked paths.
+tables, and go by the same rules (`src/sys/intake.h`): whether the port takes
+a frame in, by its STP state, its accepted frame types and its VLANs, whether
+the CPU gets it, by the traps, the isolation and the L2 table, and whether the
+switch learns its sender. What neither has is a way to another front port. To
+test isolation, send traffic between front ports over OVS and check delivery
+on both allowed and blocked paths.
 
 For the full switch, rtlsim is the OpenFlow controller of an OVS bridge:
 
@@ -284,7 +285,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, control mode's requests, the sockets' paths, flash busy, coverage, the flash model, what a chip reset leaves behind, the port counters, loop detection, BPDUs, LACP and LLDP, spanning tree's port states, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, its random number, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, control mode's requests, the sockets' paths, flash busy, coverage, the flash model, what a chip reset leaves behind, the port counters, loop detection, BPDUs, LACP and LLDP, spanning tree's port states, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, ageing, what comes in without Open vSwitch, the chip's count of learned addresses, a port's addresses when its link goes, its random number, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -341,8 +342,10 @@ for what they need, not for a time that should be enough.
 - **`tests/chip`** asks the chip as a firmware would, without one: the VLAN and
   address tables, and that the flows follow them, which addresses go with a
   port's link and which by a flush, also with `--stale-flush`, the flash's
-  commands, its random number, where the CPU's frames go, and what a chip reset
-  leaves behind.
+  commands, its random number, where the CPU's frames go, what a chip reset
+  leaves behind, and how long the switch keeps an address. It also holds what
+  becomes of a frame without Open vSwitch against the compiled flows, for
+  thousands of random ones.
 - **`tests/multicast`** follows a stream to an IP multicast group in the table,
   one that isn't, and one with an entry for a single sender.
 - **`tests/cpu`** has small programs for the 8051: its timers, asleep and
@@ -351,6 +354,8 @@ for what they need, not for a time that should be enough.
   become, which frames pass which of them, and how they reach OVS.
 - **`tests/mirror`** has what a real switch copied to its mirror port of 303
   frames, and checks that rtlsim does the same.
+- **`tests/nic`** is the computer on the cable of `--nic`: whether the switch
+  learns it, forgets it, and lets it in.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 - **`tests/boards`** has `tools/mkboard.py` draft one board from each form

@@ -256,6 +256,12 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		}
 		if (mode == 2)
 			continue;
+		if (mode == 1) {	// a tag with VLAN number 0 has a priority only: the frame counts as untagged
+			flow f = make(TABLE_CLASSIFY, 252);	// before take()'s for IGMP
+			f.in_port = p + 1;
+			f.vlan_vid = flow::VID_PRESENT;
+			fl.push_back(f);
+		}
 		if (!filter) {
 			flow f = make(TABLE_CLASSIFY, 100);
 			f.in_port = p + 1;
@@ -305,7 +311,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			l.meta_mask = META_TRUNK;
 		} else if (q != CPU_PORT)
 			l.in_port = q + 1;	// the CPU's own: from no front port
-		if (!switch_tables::is_static(e)) {
+		if (!switch_tables::is_static(e) && !(cfg.cabled >> q & 1)) {
 			l.idle_timeout = cfg.ageing_s;
 			l.send_removed = true;
 		}

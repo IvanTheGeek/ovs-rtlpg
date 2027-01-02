@@ -27,7 +27,8 @@ BOARD = os.path.join(HERE, "../../boards/swgt024_v2_0_unmanaged.json")
 P, Q, CAGE = 4, 5, 8			# physical: two copper ports, an SFP cage's
 OFF, ON = 0x2858, 0x2058		# the PHYs' register 0xa610 in MMD 31, as RTLPlayground writes it
 UP, SPEEDS, CHANGED = 0x63e8, 0x63f0, 0x5f88
-SWITCH = {0x4e1c: 0x001001, 0x4e20: 0x001001, 0x4e24: 0x001001, 0x4e28: 0x001001, 0x4e2c: 0x001001,	# PVID 1
+SWITCH = {**{0x50c0 + 4 * p: 0x3f8 for p in range(3, 9)},		# isolation: each may send to all
+          0x4e1c: 0x001001, 0x4e20: 0x001001, 0x4e24: 0x001001, 0x4e28: 0x001001, 0x4e2c: 0x001001,	# PVID 1
           0x5cb8: 1 << 25 | 0x1f8 << 10 | 0x3f8, 0x5cac: 1 << 16 | 3 << 8 | 3,			# VLAN 1 on every port
           0x7848: 0x4ff, 0x785c: 1, 0x7844: 0x7fd, 0x7860: 1}		# the CPU port's rings, receiving and sending on
 CAGES_ON = 0x7b20, 0x35a		# the cages' SerDes, set for 10G modules

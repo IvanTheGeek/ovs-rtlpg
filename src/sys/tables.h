@@ -35,6 +35,7 @@ public:
 		bool present = false;
 		u16 idx = 0;
 		u32 a = 0, b = 0, c = 0;
+		unsigned quiet = 0;	// seconds without a frame from it (second())
 	};
 	static constexpr int L2_MORE = 0x1000, L2_MAX = L2_MORE + 64;	// the index of the first of the 64 more, and all
 
@@ -82,6 +83,14 @@ public:
 	// and on an RTL8372. In Realtek's driver, bit 4 of L2_CTRL (0x5350,
 	// LINKDOWN_AGEOUT) turns it off; it was 0 on the RTL8372.
 	void flush(u16 mask, bool dynamic_only);
+	// Ageing on the ports that Open vSwitch doesn't have, whose flows do it for
+	// the others (fabric/fabric.h): second() comes once a second of the
+	// firmware's time, and a dynamic entry on one of these ports goes when no
+	// frame has come from it for ageing_s of them, with 0 never. On the chip its
+	// age falls by one in every seventh of that time.
+	u16 ageing_ports = 0;
+	unsigned ageing_s = 300;
+	void second();
 	// Bumped by every change to the VLAN or L2 table.
 	u64 version = 0;
 	// A table command that takes time (control mode's reg busy 5cac 1 <n>):

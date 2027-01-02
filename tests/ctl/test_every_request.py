@@ -82,7 +82,8 @@ BSEG                                00000000    00000001 =           1. bytes (R
 LISTING = "      014000 22                    1 	ret\n      014001 31 32 33              2 	ret\n"	# for --check-banks
 LOOP = b"\x00\x80\xfd"		# nop, sjmp to it: a program that reads nothing
 IDLE = b"\x43\x87\x01\x80\xfb"	# orl PCON,#1, sjmp to it: one that sleeps, which takes the simulator no time
-SWITCH = {0x4e1c: 0x001001, 0x4e20: 0x001001, 0x4e24: 0x001001, 0x4e28: 0x001001, 0x4e2c: 0x001001,	# PVID 1
+SWITCH = {**{0x50c0 + 4 * p: 0x3f8 for p in range(3, 9)},		# isolation: each may send to all
+          0x4e1c: 0x001001, 0x4e20: 0x001001, 0x4e24: 0x001001, 0x4e28: 0x001001, 0x4e2c: 0x001001,	# PVID 1
           0x5cb8: 1 << 25 | 0x1f8 << 10 | 0x3f8, 0x5cac: 1 << 16 | 3 << 8 | 3,			# VLAN 1 on every port
           0x7848: 0x4ff, 0x785c: 1, 0x7844: 0x7fd, 0x7860: 1, 0x5310: 0xfffff}	# the CPU's rings, both on; every port forwards
 MACS = b"\xff" * 6 + b"\x02\0\0\0\0"
@@ -402,6 +403,8 @@ def frames(rtlsim):
         got = [sim.nic_inject(P, frame(1)), stats()[:5]]
         sim.link(P)
         sim.link(Q)
+        setup()
+        sim.write(0x785c, 0)		# the NIC is off
         got += [sim.nic_inject(P, frame(1)), stats()[:5]]
         setup()
         sim.write(0x5cb8, 0)
@@ -489,7 +492,7 @@ def learned(rtlsim):
             sim.link(p)
         want = {}
         for n, p, f, vid in ((1, P, {}, 0x111), (2, Q, {}, 0x222), (3, 7, {}, 1), (4, 6, {}, None), (5, P, {"kind": b"\x81\x00\x61\x23\x88\xb5"}, 0x123),
-                             (6, P, {"kind": b"\x81\x00\x61\x23", "size": 16}, 0x123), (7, P, {"kind": b"\x81\x00\x61", "size": 15}, 0x111), (8, P, {"size": 14}, 0x111),
+                             (6, P, {"kind": b"\x81\x00\x61\x23", "size": 16}, 0x123), (7, P, {"kind": b"\x81\x00\x61", "size": 15}, 0x100), (8, P, {"size": 14}, 0x111),
                              (9, P, {"size": 13}, None), (10, P, {"kind": b"\x81\x37\x61\x23"}, 0x111), (11, P, {"kind": b"\x88\x00\x61\x23"}, 0x111)):
             sim.nic_inject(p, frame(n, **f))
             if vid:

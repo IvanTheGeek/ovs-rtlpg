@@ -80,6 +80,10 @@ public:
 	// Whether a cage's module is made for the speed of its cable's other end
 	bool module_fits(unsigned phys_port) const { return m_module[phys_port] & other_end(phys_port); }
 
+	// A frame comes in on a port with a link, past Open vSwitch: the L2 table learns its source and the
+	// CPU gets it, if the chip has it so (sys/intake.h). True if the CPU's NIC took it.
+	bool arrive(unsigned phys_port, const u8 *frame, size_t len);
+
 	// What drives a GPIO input pin (0-63) from outside; pins nobody drives
 	// read 1 (pulled up), so an empty SFP cage reads "no module".
 	void set_gpio(unsigned pin, bool level) { if (pin < 64) m_gpio_ext = (m_gpio_ext & ~(1ull << pin)) | (u64(level) << pin); }
@@ -128,6 +132,7 @@ public:
 	u64 slice = 0, slice_phase = 0;
 	u64 instructions = 0;			// counted only while tracing
 	u64 cycles = 0;
+	static constexpr u64 SECOND = 125000000 / 4;	// in machine cycles: the DW8051 takes 4 clocks for one
 	u64 resets = 0;
 	bool trace_reset = false;		// log each chip reset to stderr
 	u64 uart_lines = 0;			// sent so far, to place a reset in the console
@@ -195,6 +200,7 @@ private:
 	bool m_clock_set = false;		// HW_CONF written since the last reset: setup_clock() ran
 	bool m_switch_init = false;		// the switch init done since power-on (early_reset_hang)
 	bool m_held = false;			// an early reset hung the chip
+	u64 m_seconds = 0;			// the whole ones that the tables know of
 	std::deque<u8> m_rx;
 	std::unique_ptr<util::disasm_interface> m_dasm;
 	chip_identity const &m_id = m_board.id;

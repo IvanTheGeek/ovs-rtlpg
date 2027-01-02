@@ -155,7 +155,9 @@ bool cpu_nic::receive(unsigned port, const u8 *frame, size_t len, bool as_is)
 	if (f.size() < ETH_MIN)
 		f.resize(ETH_MIN, 0);
 	bool const tagged = be16(&f[12]) == TPID_8021Q;
-	u16 const tci = tagged ? be16(&f[14]) : pvid(port);
+	u16 tci = tagged ? be16(&f[14]) : 0;
+	if (!(tci & 0xfff))
+		tci |= pvid(port);		// a tag with VLAN number 0 only has a priority
 	u32 const vlan = m_tables.vlan(tci & 0xfff);
 	if (!as_is && (!(vlan & VLAN_VALID) || !(vlan & (1u << CPU_PORT)))) {
 		stats.rx_dropped++;

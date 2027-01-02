@@ -183,22 +183,24 @@ that isn't forwarding (`MSTP_STATES`). With loop detection on, table 0 hands
 its probes to the chip's own engine (`src/sys/rldp.h`), from a blocked port too.
 
 **Learning lives in the chip model, not in OVS's `learn()`.** A frame from an
-unknown source reaches the controller from table 1. rtlsim learns it into
-the chip's own L2 table, as the hardware would, and the next compile gives
-it its flows, one compile for all that a poll brought. The learn flow's
+unknown source reaches the controller from table 1. rtlsim learns it into the
+chip's own L2 table, as the hardware would, and the next compile gives it its
+flows, one compile for all that a poll brought. The learn flow's
 `idle_timeout` is the ageing time, and its FLOW_REMOVED ages the entry out;
 one for a flow installed before OVS connected anew doesn't (each installation
-has a cookie of its own). A port that loses its link takes the entries learned
-on it along, as on the chip, and a trunk group's go with its last link, or with
-a port that the firmware takes out of it without one. Open vSwitch tells of a
-new link after the first frames that it brings: those are learned once it does.
-So the firmware's `l2` command, which reads the L2 table through `TBL_CTRL`, shows
-exactly what OVS forwards by, with no conversion from flow dumps. The chip's
-count of each port's learned addresses is taken from that table, too. The cost
-is the first frame of every new source going through the controller. The CPU's
-own frames get the same lookup in the NIC model, against the same tables, and
-leave only by ports that are forwarding; those for a port the firmware names,
-such as BPDUs, by any.
+has a cookie of its own). On a port that OVS doesn't have, the table does that
+itself, by the firmware's seconds (`second()`, `src/sys/tables.h`). A port
+that loses its link takes the entries learned on it along, as on the chip, and
+a trunk group's go with its last link, or with a port that the firmware takes
+out of it without one. Open vSwitch tells of a new link after the first frames
+that it brings: those are learned once it does. So the firmware's `l2`
+command, which reads the L2 table through `TBL_CTRL`, shows exactly what OVS
+forwards by, with no conversion from flow dumps. The chip's count of each
+port's learned addresses is taken from that table, too. The cost is the first
+frame of every new source going through the controller. The CPU's own frames
+get the same lookup in the NIC model, against the same tables, and leave only
+by ports that are forwarding; those for a port the firmware names, such as
+BPDUs, by any.
 
 **A trunk group (LAG) is one port** (`src/sys/trunk.h`, from `TRK_MBR_CTRL`).
 Wherever the flows send a frame to one, OVS picks the member: its `bundle`
@@ -266,10 +268,11 @@ fabric, as on silicon: ARP floods reach the CPU, the reply is a packet-out.
 Reach it from the host by putting a veth or tap with an address in the same
 subnet on a front port.
 
-Without OVS, `--nic PATH --nic-port N` wires one front port straight to the
-CPU over a socket (`src/sys/nic.h`): every frame from it goes to the CPU if
-its VLAN has the CPU, and the CPU's frames go to it if the pmask or the VLAN
-says so, with the VLAN's untag mask applied.
+Without the fabric, `--nic PATH --nic-port N` wires one front port straight to
+the CPU over a socket (`src/sys/nic.h`). The CPU gets a frame from it, and the
+L2 table learns its source, by the same rules that the flows are compiled from
+(`src/sys/intake.h`; so it is with `nic inject`), and the CPU's frames go to it
+if the pmask or the VLAN says so, with the VLAN's untag mask applied.
 
 ### The CPU port's ring (RTLPlayground rtl837x_nic.c, doc/CpuPort.md)
 The NIC has its own packet memory on the ASIC side, which the 8051 reaches

@@ -1,5 +1,6 @@
 // system.cpp - see system.h.
 #include "sys/system.h"
+#include "sys/intake.h"
 #include "sys/report.h"
 #include "sys/trunk.h"
 
@@ -763,6 +764,20 @@ void rtl837x_system::chip_reset()
 		pc, bank, (unsigned long long)(us / 1000), (unsigned long long)(us % 1000), switch_init_reg, switch_init_mask);
 }
 
+bool rtl837x_system::arrive(unsigned p, const u8 *frame, size_t n)
+{
+	if (n < 14)
+		return false;
+	std::vector<u8> f(frame, frame + n);
+	f.resize(std::max<size_t>(n, 60));		// on a cable none is shorter
+	intake const in = take_in(m_core, m_tables, p, f.data());
+	if (in.learn)
+		m_tables.learn(&f[6], in.vid, p);
+	if (!in.cpu && m_nic.trace)
+		fprintf(stderr, "NIC RX p%u %zuB dropped: not for the CPU (sys/intake.h)\n", p, f.size());
+	return in.cpu && !m_held && m_nic.receive(p, f.data(), f.size(), in.as_is);
+}
+
 bool rtl837x_system::run(int cycles)
 {
 	if (m_halted)
@@ -802,5 +817,7 @@ bool rtl837x_system::run(int cycles)
 		if (stop_on_halt && at_halt())
 			m_halted = true;
 	}
+	for (; m_seconds < this->cycles / SECOND; m_seconds++)
+		m_tables.second();
 	return !m_halted;
 }
