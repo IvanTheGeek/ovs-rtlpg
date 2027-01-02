@@ -202,8 +202,11 @@ def kinds(rtlsim):
         got = {port: w for port in range(10) if (w := walk(7, port))}
         check(got == {4: ["one"], 9: ["static"]}, f"the walk for one port: its unicast addresses {got}")
         free = next(i for i in range(4096) if i not in there)
-        got = {i: c.do(0, 1 << 14, index=i) for i in (*there, free)}
-        check(got == {**{i: (HIT | i, w) for i, w in names}, free: (MISS | free, (0, 0, 0))}, "a read of one index: what is there, whatever its kind, or that nothing is")
+        got = {i: c.do(0, 1 << 14, index=i) for i in (*there, free, 0x1005)}
+        check(got == {**{i: (HIT | i, w) for i, w in names}, free: (free, (0, 0, 0)), 0x1005: (MISS | 5, (0, 0, 0))},
+              "a read of one index: what is there, whatever its kind, or that nothing is, by the index without the hit bit")
+        got = [c.do(0, 7 << 14 | 5 << 19, index=i)[0] for i in (0, 1, 0x800, 0x1000, 0x1005)]
+        check(got == [MISS | 0x03f, 0, 0x7ff, 0xfff, MISS | 4], f"a walk that finds nothing goes once round: it ends at the index before the one it began at {[hex(g) for g in got]}")
 
 
 def read_clears(rtlsim):
