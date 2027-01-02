@@ -78,7 +78,7 @@ class Switch:
 		seen, out, idx = set(), [], 0
 		while True:
 			d0 = self.regget(TBL_DATA_0)
-			self.regset(TBL_DATA_0, (d0 & ~0x4c000) | 0xc000)
+			self.regset(TBL_DATA_0, (d0 & ~0x7c000) | 0xc000)
 			self.regset(TBL_CTRL, (idx << 16) | 0x0401)
 			d0, a, b, c = self.regget(TBL_DATA_0, DATA_OUT_A, DATA_OUT_B, DATA_OUT_C)
 			found = place(d0)
@@ -129,9 +129,9 @@ class Switch:
 
 	def l2_read(self, idx, method):
 		"""Read the L2 table at idx with a given read method (TBL_DATA_0
-		bits 15:14): (d0, a, b, c)."""
+		bits 16:14, src/sys/tables.cpp has what each is for): (d0, a, b, c)."""
 		d0 = self.regget(TBL_DATA_0)
-		self.regset(TBL_DATA_0, (d0 & ~0x4c000) | (method << 14))
+		self.regset(TBL_DATA_0, (d0 & ~0x7c000) | (method << 14))
 		self.regset(TBL_CTRL, (idx << 16) | 0x0401)
 		return self.regget(TBL_DATA_0, DATA_OUT_A, DATA_OUT_B, DATA_OUT_C)
 

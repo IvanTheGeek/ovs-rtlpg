@@ -224,7 +224,7 @@ void switch_tables::table_exec(u32 ctrl)
 	idx -= again;
 
 	u32 const d0 = m_core.reg(TBL_DATA_0);
-	u8 const method = (d0 >> 14) & 0x3;
+	u8 const method = (d0 >> 14) & 0x7;
 	if (write)
 		version++;
 	bool const clear = (d0 >> 18) & 1;
@@ -305,14 +305,31 @@ void switch_tables::table_exec(u32 ctrl)
 		return;
 	}
 
-	// next-entry reads: the first present entry at or after idx, wrapping.
-	// Method 3 (the firmware's `l2` walk) skips L3MC entries on silicon;
-	// methods 1 and 2 return them.
+	// next-entry reads: the first present entry at or after idx, wrapping, of
+	// those that the method is for. Realtek's driver has names for them: 2 is for
+	// all, 3 for unicast addresses (the firmware's `l2` walk), 4 for multicast
+	// groups by their MAC address, 5 for those by their IP address (L3MC), 6 for
+	// both, and 7 for the unicast addresses of the port in bits 22:19. And 1 is
+	// for the entry at idx itself. Silicon skips L3MC entries in 3, and returns
+	// them in 1 and 2. On an RTL8372 a walk in 6 found a group alone among many
+	// addresses, and one in 4 none when there was one by its IP address. What 1
+	// says of an empty place is assumed: not found.
 	l2_sort();
 	int n = 0;
 	while (n < L2_MAX && m_l2[n].present)
 		n++;
-	auto const skip = [&](const l2_entry &x) { return method == 3 && is_l3mc(x); };
+	auto const skip = [&](const l2_entry &x) {
+		bool const ip = is_l3mc(x), group = ip || (x.b >> 8 & 1);
+		switch (method) {
+		case 1:  return x.idx != idx;
+		case 3:  return group;
+		case 4:  return ip || !group;
+		case 5:  return !ip;
+		case 6:  return !group;
+		case 7:  return group || port(x) != (d0 >> 19 & 0xf);
+		default: return false;
+		}
+	};
 	l2_entry *e = nullptr;
 	if (clear && !write) {
 		// An RTL8372 deletes on a read, too, if the clear bit is still set from

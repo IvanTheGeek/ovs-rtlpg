@@ -18,6 +18,8 @@ in tables.cpp of what was measured on a switch:
   is once cleared, which leaves the outputs as they were;
 - the walk by index gives the next entry, round the end, and method 3 has
   unicast ones only; a write by index replaces the entry that sits there;
+- the other methods have the entry at an index, groups only, kept by their MAC
+  or by their IP address, and the unicast ones of one port;
 - a read by index with the clear bit set gives what is at that very index, also
   nothing, and takes it out, a static address too, and says so;
 - an IP multicast group has a key of its own, and is cleared by its index;
@@ -173,6 +175,34 @@ def by_index(rtlsim):
         check(c.l2() == {ib: b, ig: g}, "a write of an entry that isn't valid: the one there is gone")
 
 
+def kinds(rtlsim):
+    """Each of the methods 1 to 7, in a table that has an entry of each kind"""
+    with Tables(rtlsim) as c:
+        kinds = (("one", entry(A, 1, 4)), ("static", entry(B, 1, 9, static=1)), ("by IP", group("239.1.2.3", 1 << 4)), ("by MAC", entry("01:00:5e:01:02:04", 1, 4)))
+        names = {(c.do(WRITE, BY_MAC, w)[0] & 0xfff, w): name for name, w in kinds}
+        there = {i: w for i, w in names}
+
+        def walk(method, port=0):
+            """What it gives from the first place on, until it begins anew"""
+            got, i = [], 0
+            while True:
+                said, words = c.do(0, method << 14 | port << 19, index=i)
+                if not said & HIT or index(said) < i:
+                    return sorted(got)
+                i = index(said)
+                got.append(names.get((i, words), "?"))
+                i += 1
+
+        got = [walk(method) for method in (2, 3, 4, 5, 6)]
+        check(got == [["by IP", "by MAC", "one", "static"], ["one", "static"], ["by MAC"], ["by IP"], ["by IP", "by MAC"]],
+              f"the walks for all, for unicast addresses, for groups by their MAC address, by their IP address, and both {got}")
+        got = {port: w for port in range(10) if (w := walk(7, port))}
+        check(got == {4: ["one"], 9: ["static"]}, f"the walk for one port: its unicast addresses {got}")
+        free = next(i for i in range(4096) if i not in there)
+        got = {i: c.do(0, 1 << 14, index=i) for i in (*there, free)}
+        check(got == {**{i: (HIT | i, w) for i, w in names}, free: (MISS | free, (0, 0, 0))}, "a read of one index: what is there, whatever its kind, or that nothing is")
+
+
 def read_clears(rtlsim):
     with Tables(rtlsim) as c:
         a, b, g = entry(A, 1, 4), entry(B, 1, 6, static=1), group("239.1.2.3", 1 << 4)
@@ -304,4 +334,4 @@ def serdes(rtlsim):
 
 
 if __name__ == "__main__":
-    sys.exit(results("test_tables", vlans, addresses, by_index, read_clears, places, more_places, groups, group_places, serdes))
+    sys.exit(results("test_tables", vlans, addresses, by_index, kinds, read_clears, places, more_places, groups, group_places, serdes))

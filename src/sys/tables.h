@@ -7,9 +7,9 @@
 //   (cleared when done, at once), bit 1 writes. Type 3: the VLAN table, one
 //   32-bit word per VID (DATA_IN_A in, L2_DATA_OUT_A out). Type 4: the L2
 //   table, three words per entry (DATA_IN_A/B/C in, L2_DATA_OUT_A/B/C out),
-//   looked up by MAC+VID or walked by index (method in TBL_DATA_0 bits 15:14,
+//   looked up by MAC+VID or walked by index (method in TBL_DATA_0 bits 16:14,
 //   clear in bit 18, for a read by index as well; found/index reported in
-//   TBL_DATA_0 bits 13:0).
+//   TBL_DATA_0 bits 13:0). A walk can be for entries of one kind alone.
 //   The L2 table is 1024 buckets of 4 ways, an entry's index bucket << 2 |
 //   way (tables.cpp, l2_bucket()): every entry has its own. One whose bucket
 //   is full gets one of 64 more places, from index 0x1000 on, which
