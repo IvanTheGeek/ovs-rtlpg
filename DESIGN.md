@@ -205,7 +205,8 @@ BPDUs, by any.
 **A trunk group (LAG) is one port** (`src/sys/trunk.h`, from `TRK_MBR_CTRL`).
 Wherever the flows send a frame to one, OVS picks the member: its `bundle`
 action hashes the frame's MACs, VLAN, IP addresses and TCP ports, and takes a
-port that has a link. Table 0 puts the ingress port's group into metadata: the
+port that has a link. One that is down at its own end alone OVS has as up, so
+the flows leave it out. Table 0 puts the ingress port's group into metadata: the
 group is left out of where the port's frames may go, and table 1 knows an
 address on all of its ports, or, once its own port has lost its link, on that
 one alone, so that the next frame takes it to another. The frames that rtlsim
