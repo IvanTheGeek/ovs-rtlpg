@@ -57,9 +57,11 @@
 //       dropped if the port has no link; on a forwarding port the L2 table
 //       learns its unicast source, as the fabric's does (no ageing);
 //       an untagged IGMP one on a port the firmware set to trap IGMP reaches
-//       the CPU as it came in, with no 802.1Q tag, as the fabric's does; an
-//       RLDP probe (0x8899, protocol 0x23) goes to the chip's loop detection,
-//       sys/rldp.h, not the CPU)
+//       the CPU as it came in, with no 802.1Q tag, as the fabric's does; so
+//       does one to a reserved multicast address the firmware has the chip
+//       trap (BPDUs, LACP, LLDP: sys/rma.h), and one it has it drop is
+//       dropped; an RLDP probe (0x8899, protocol 0x23) goes to the chip's
+//       loop detection, sys/rldp.h, not the CPU)
 //   nic stats                         ok rx <n> dropped <n> off <n> no_cpu_vlan <n>
 //       ring_full <n> tx <n> tx_dropped <n> ring <used>/<limit>: the NIC's counts
 //       since the last power-on (dropped = off + no_cpu_vlan + ring_full), and
@@ -75,6 +77,8 @@
 //       the cable, and the best that its other end can do. A copper port links at
 //       what both ends offer (sys/system.h set_link()), so not at all if the
 //       firmware has switched it off, or set it to a speed the other end hasn't.
+//       The addresses learned on the port go when it loses its link or gets
+//       another speed.
 //       An SFP cage's port links once a module is in it (sfp, below) and the
 //       firmware has switched its SerDes on
 //   checks                            ok <n>, then "<t> <kind> <text>": everything

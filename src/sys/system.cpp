@@ -1,6 +1,7 @@
 // system.cpp - see system.h.
 #include "sys/system.h"
 #include "sys/report.h"
+#include "sys/trunk.h"
 
 #include <bit>
 #include <sstream>
@@ -40,6 +41,7 @@ rtl837x_system::rtl837x_system(std::unique_ptr<flash_controller> flash, const bo
 	model_gpio();
 	model_pse();
 	model_code_ram_load();
+	model_trunks();
 	m_cpu.start();
 	m_cpu.space(AS_PROGRAM).set_external([this](offs_t a) { return code_read(a, true); }, [](offs_t, u8) {});
 	m_cpu.space(AS_DATA).set_external([this](offs_t a) { return xdata_r(a, true); }, [this](offs_t a, u8 d) { xdata_w(a, d); });
@@ -108,9 +110,13 @@ void rtl837x_system::seed_chip()
 	m_core.set_reg(0x0010, m_id.uuid);
 	m_core.set_reg(0x0014, m_id.lot_no);
 	// Reset values measured on the 8x (RTL8373): MSTP_STATES all forwarding;
+	// EXT_CPU_CTRL naming no port, so that a trap goes nowhere, and LACP's
+	// frames dropped (sys/rma.h; what else its register holds isn't known);
 	// the RLDP block (loop detection) off, compare-ID on, 8/8 retries,
 	// 2000/2000 ms periods, every port probing.
 	m_core.set_reg(0x5310, 0x000fffff);
+	m_core.set_reg(0x6724, 0x0000000f);
+	m_core.set_reg(0x4ed4, 0x00000020);
 	m_core.set_reg(0x106c, 0x00000004);
 	m_core.set_reg(0x1070, 0x00000808);
 	m_core.set_reg(0x1074, 0x07d007d0);
@@ -191,7 +197,7 @@ void rtl837x_system::relink(unsigned p, const std::function<void()> &change)
 	int const down = ends_down(p);
 	change();
 	if (was || link(p) != LINK_DOWN)
-		link_changed(p);
+		link_changed(p, was);
 	if (phy_switched && ends_down(p) != down)
 		phy_switched(p);
 }
@@ -259,11 +265,8 @@ void rtl837x_system::model_links()
 	};
 	m_core.on_write(0x5f88, [this](u32 v) { return m_core.reg(0x5f88) & ~v; });
 	m_core.on_read(0x63e8, [this](u32 v) {
-		u32 up = 0;
-		for (unsigned i = 0; i < 10; i++)
-			if (link(i) != LINK_DOWN)
-				up |= i < 8 ? 1u << (16 + i) : 1u << (i - 8 + 8);
-		return (v & ~0x00ff0300u) | up;
+		u32 const up = links();
+		return (v & ~0x00ff0300u) | (up & 0xff) << 16 | (up & 0x300);
 	});
 	m_core.on_read(0x63f0, [this](u32) {
 		u32 v = 0;
@@ -339,6 +342,23 @@ void rtl837x_system::model_code_ram_load()
 		});
 }
 
+u16 rtl837x_system::links() const
+{
+	u16 up = 0;
+	for (unsigned p = 0; p < 10; p++)
+		up |= u16(link(p) != LINK_DOWN) << p;
+	return up;
+}
+
+u16 rtl837x_system::linked() const
+{
+	u16 const up = links();
+	u16 ports = 0;
+	for (unsigned p = 0; p < 10; p++)
+		ports |= u16(bool(up & trunk_ports(m_core, p))) << p;
+	return ports;
+}
+
 void rtl837x_system::set_link(unsigned phys_port, int speed)
 {
 	if (phys_port >= 10 || m_link[phys_port] == speed)
@@ -350,7 +370,7 @@ void rtl837x_system::set_link(unsigned phys_port, int speed)
 		m_other[phys_port] = !(m_cages >> phys_port & 1) ? UP_TO[speed & 7] & (speed & HALF ? HALVES : 0xff)
 			: speed == UNSAID ? 0 : ONLY[speed & 7];
 	if (was || link(phys_port) != LINK_DOWN)
-		link_changed(phys_port);
+		link_changed(phys_port, was);
 }
 
 int rtl837x_system::link(unsigned p) const
@@ -387,13 +407,41 @@ u32 rtl837x_system::force_mac(unsigned p, u32 v)
 	return v;
 }
 
-void rtl837x_system::link_changed(unsigned phys_port)
+void rtl837x_system::link_changed(unsigned phys_port, bool was)
 {
+	if (link(phys_port) == LINK_DOWN)
+		m_link_lost[phys_port] = std::chrono::steady_clock::now();
+	// what its trunk group learned goes with the last link, for another speed, too: the link goes in between
+	u16 const group = trunk_ports(m_core, phys_port);
+	if (was && !(links() & group & ~(1u << phys_port)))
+		forget(group);
 	m_core.set_reg(0x5f88, m_core.reg(0x5f88) | (1u << phys_port));
 	if (m_copper >> phys_port & 1)
 		phy_status(u8(phys_port));
 	m_cpu.set_int0(true);		// the falling edge IT0 waits for; released after a slice
 	m_int0_pulse = true;
+}
+
+// What these ports have learned goes, unless the firmware has the chip keep it (L2_CTRL, sys/tables.h).
+void rtl837x_system::forget(u16 ports)
+{
+	if (!(m_core.reg(0x5350) & 0x10))
+		m_tables.flush(ports, true);
+}
+
+// A port without a link that is taken out of its trunk group has lost the group's link, too, and with it what it learned
+// (sys/trunk.h). So have those left behind without one when the last port that has it leaves.
+void rtl837x_system::model_trunks()
+{
+	for (unsigned g = 0; g < TRUNKS; g++) {
+		u16 const reg = u16(TRK_MBR_CTRL + 4 * g);
+		m_core.on_write(reg, [this, reg](u32 v) {
+			u16 const had = linked();
+			m_core.set_reg(reg, v);
+			forget(had & ~linked());
+			return v;
+		});
+	}
 }
 
 // The speed of a SerDes's mode, by RTLPlayground's names for them (enum

@@ -144,27 +144,38 @@ come back if a half-applied update ever shows.
 Built (phase 4, Fabric I):
 | Table | Job | From |
 |---|---|---|
-| 0 classify | nothing from a port that is down at its own end alone; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
+| 0 classify | nothing from a port that is down at its own end alone; BPDUs, LACP and LLDP as the chip is told (`src/sys/rma.h`): a trapped one → the CPU alone, as it came in, a dropped one nowhere; a port that isn't forwarding takes in BPDUs only; accepted frame types; the PVID pushed as a tag on untagged and priority-tagged frames; ingress VLAN filter (tagged: only the port's VLANs; untagged: only if the PVID's VLAN has the port); the port's isolation mask into metadata | `RMA*_CONF`, `MSTP_STATES`, `RTL837x_REG_INGRESS`, `VLAN_CTRL`, `VLAN_PORT_IGR_FLTR`, PVID regs, `PORT_ISOLATION`, VLAN table |
 | 1 learn | (VID, src MAC) known on this in_port → on; else also a copy to the controller | L2 table |
-| 2 L2 | known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | L2 table, untag mask |
+| 2 L2 | trapped IGMP → the CPU alone, as the frame came in; known unicast → its port, if the isolation mask allows (else drop); the CPU's MAC → CPU | `IGMP_PORT_CFG`, L2 table, untag mask |
 | 3 flood | the VLAN's members the isolation mask allows: tagged ones and the CPU first, then `pop_vlan` and the untagged ones | VLAN table |
 
 **Learning lives in the chip model, not in OVS's `learn()`.** A frame from an
 unknown source reaches the controller from table 1. rtlsim learns it into
 the chip's own L2 table, as the hardware would, and the next compile gives
 it its flows. The learn flow's `idle_timeout` is the ageing time, and its
-FLOW_REMOVED ages the entry out. So the firmware's `l2` command, which reads
-the L2 table through `TBL_CTRL`, shows exactly what OVS forwards by, with no
-conversion from flow dumps. The cost is the first frame of every new source
-going through the controller. The CPU's own frames get the same lookup in
-the NIC model, against the same tables.
+FLOW_REMOVED ages the entry out. A port that loses its link takes the entries
+learned on it along, as on the chip, and a trunk group's go with its last link,
+or with a port that the firmware takes out of it without one.
+So the firmware's `l2` command, which reads the L2 table through `TBL_CTRL`,
+shows exactly what OVS forwards by, with no conversion from flow dumps. The cost
+is the first frame of every new source going through the controller. The CPU's
+own frames get the same lookup in the NIC model, against the same tables.
 
-Still to do (phase 5): STP port states and traps (`MSTP_STATES`, `RMA_*`),
-LAG (`select` groups from `TRK_*`), mirroring, storm control and rate
-limits as meters, multicast entries and IGMP, per-port learning off, the
-egress tag mode (`VLAN_PORT_EGR_TAG`), counters from OVS stats. Unknowns: the
-ageing time register (300 s, `--ageing S` for tests), and whether a full L2
-table floods (it does here).
+**A trunk group (LAG) is one port** (`src/sys/trunk.h`, from `TRK_MBR_CTRL`).
+Wherever the flows send a frame to one, OVS picks the member: its `bundle`
+action hashes the frame's MACs, VLAN, IP addresses and TCP ports, and takes a
+port that has a link. Table 0 puts the ingress port's group into metadata: the
+group is left out of where the port's frames may go, and table 1 knows an
+address on all of its ports, or, once its own port has lost its link, on that
+one alone, so that the next frame takes it to another. The frames that rtlsim
+switches itself, the CPU's and other switches' loop probes, take the lowest
+member with a link.
+
+Still to do (phase 5): mirroring, storm control and rate limits as meters,
+multicast entries and IGMP, per-port learning off, the egress tag mode
+(`VLAN_PORT_EGR_TAG`), counters from OVS stats. Unknowns: the ageing time
+register (300 s, `--ageing S` for tests), and whether a full L2 table floods
+(it does here).
 
 Note: `isolate P PORTS` writes exactly that mask, without the CPU port, so
 port P can't reach the switch's own address afterwards. That's the

@@ -124,6 +124,7 @@
 // the program broke the flash busy rule (--check-flash-busy), 7 when a chip
 // reset hung the chip (--early-reset-hang).
 #include "sys/system.h"
+#include "sys/rma.h"
 #include "ctl/control.h"
 #include "net/stream.h"
 #include "net/openflow.h"
@@ -550,8 +551,11 @@ int main(int argc, char **argv)
 			stdin_open = pump_stdin(sys);
 		if (wire)
 			wire->poll([&](const u8 *f, size_t n) {
-				if (sys.link(nic_port) != rtl837x_system::LINK_DOWN)
-					sys.nic().receive(nic_port, f, n);
+				if (sys.link(nic_port) == rtl837x_system::LINK_DOWN)
+					return;
+				rma const fate = rma_fate(sys.core(), f, n);
+				if (fate != rma::DROP)
+					sys.nic().receive(nic_port, f, n, fate == rma::TRAP);
 			});
 		if (ofp) {
 			ofp->poll();
@@ -605,7 +609,7 @@ int main(int argc, char **argv)
 	if (cov_file && !cov_bits.dump(cov_file))
 		fprintf(stderr, "rtlsim: cannot write %s\n", cov_file);
 	if (print_flows)
-		printf("\n--- flows\n%s", flows_text(compile_flows(sys.core(), sys.tables(), sys.board_info(), sys.deaf(), fcfg)).c_str());
+		printf("\n--- flows\n%s", flows_text(compile_flows(sys.core(), sys.tables(), sys.board_info(), sys.links(), sys.deaf(), fcfg)).c_str());
 	sys.flash().sync();
 	fflush(stdout);
 	// bank findings win over the ordinary ends (halted, cycles spent, input

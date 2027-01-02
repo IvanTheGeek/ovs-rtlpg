@@ -1,14 +1,19 @@
 // fabric.cpp - see fabric.h.
 #include "fabric/fabric.h"
+#include "sys/trunk.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
+using namespace std::chrono_literals;
+
 // The registers compile_flows() reads: ingress frame types, VLAN control,
 // ingress filter, PVIDs (0x4e1c-0x4e2c), isolation (0x50c0-0x50e4), the
 // per-port IGMP config (0x52a0-0x52c4, ports 0-9) that `igmp on/off` toggles,
-// and L2_CTRL (0x5350), whose LUT_IPMC_HASH bit turns the group entries on.
+// L2_CTRL (0x5350), whose LUT_IPMC_HASH bit turns the group entries on, and
+// the reserved multicast addresses' actions with the port a trap goes to, and
+// the trunk groups' members.
 static const u16 s_inputs[] = {
 	0x4e10, 0x4e14, 0x4e18, 0x4e1c, 0x4e20, 0x4e24, 0x4e28, 0x4e2c,
 	0x50c0, 0x50c4, 0x50c8, 0x50cc, 0x50d0, 0x50d4, 0x50d8, 0x50dc, 0x50e0, 0x50e4,
@@ -16,6 +21,8 @@ static const u16 s_inputs[] = {
 	0x4f78,
 	0x5310, 0x106c,		// MSTP_STATES, RLDP on/off
 	0x5350,			// L2_CTRL
+	0x4ecc, 0x4ed4, 0x4ee8, 0x6724,	// sys/rma.h
+	0x4f38, 0x4f3c, 0x4f40, 0x4f44,	// sys/trunk.h
 };
 
 fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
@@ -28,35 +35,65 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 			return;
 		}
 		if (table != TABLE_LEARN) {
-			// Table 0 tags every frame, so an untagged one is a trap that
-			// popped the tag to keep the ingress format (compiler.cpp).
-			bool const as_is = n < 14 || f[12] != 0x81 || f[13] != 0x00;
+			// Table 0 hands up what the chip traps, as it came in. It tags
+			// every frame it passes on, so an untagged one is a later trap
+			// that popped the tag to keep the ingress format (compiler.cpp).
+			bool const as_is = table == TABLE_CLASSIFY || n < 14 || f[12] != 0x81 || f[13] != 0x00;
 			m_sys.nic().receive(port, f, n, as_is);
 			return;
 		}
 		if (n < 18 || f[12] != 0x81 || f[13] != 0x00)
 			return;		// table 0 tags every frame it passes on
-		u16 const vid = ((f[14] << 8) | f[15]) & 0xfff;
-		if (m_sys.tables().learn(f + 6, vid, port)) {
-			learned++;
-			if (trace)
-				fprintf(stderr, "FAB: learned %02x:%02x:%02x:%02x:%02x:%02x VLAN %u on port %u\n",
-					f[6], f[7], f[8], f[9], f[10], f[11], vid, port);
-		}
+		early e{port, u16(((f[14] << 8) | f[15]) & 0xfff), {}};
+		std::copy(f + 6, f + 12, e.mac.begin());
+		if (!(m_sys.links() & trunk_ports(m_sys.core(), port))) {
+			auto const now = std::chrono::steady_clock::now();
+			m_early[e] = now + (now - m_sys.link_lost(port) < 100ms ? 250ms : 10000ms);
+		} else
+			learn(e);
 		update();
 	};
 	m_of.flow_removed = [this](const flow &fl) {
-		if (fl.table != TABLE_LEARN || !fl.has_src || fl.in_port < 1)
+		if (fl.table != TABLE_LEARN || !fl.has_src)
 			return;
-		if (m_sys.tables().age_out(fl.src.data(), fl.vlan_vid & 0xfff, fl.in_port - 1)) {
+		// a trunk group's flow names no port: the entry's own
+		int const port = fl.in_port ? int(fl.in_port) - 1 : m_sys.tables().lookup(fl.src.data(), fl.vlan_vid & 0xfff);
+		if (port >= 0 && m_sys.tables().age_out(fl.src.data(), fl.vlan_vid & 0xfff, unsigned(port))) {
 			aged++;
 			if (trace)
 				fprintf(stderr, "FAB: aged out %02x:%02x:%02x:%02x:%02x:%02x VLAN %u on port %u\n",
 					fl.src[0], fl.src[1], fl.src[2], fl.src[3], fl.src[4], fl.src[5],
-					fl.vlan_vid & 0xfff, fl.in_port - 1);
+					fl.vlan_vid & 0xfff, port);
 		}
 		update();
 	};
+}
+
+void fabric::learn(const early &e)
+{
+	if (!m_sys.tables().learn(e.mac.data(), e.vid, e.port))
+		return;
+	learned++;
+	if (trace)
+		fprintf(stderr, "FAB: learned %02x:%02x:%02x:%02x:%02x:%02x VLAN %u on port %u\n",
+			e.mac[0], e.mac[1], e.mac[2], e.mac[3], e.mac[4], e.mac[5], e.vid, e.port);
+}
+
+void fabric::tick()
+{
+	m_rldp.trace = trace;
+	m_rldp.tick();
+	if (m_early.empty())
+		return;
+	auto const now = std::chrono::steady_clock::now();
+	std::erase_if(m_early, [&](auto const &kept) {
+		auto const &[e, until] = kept;
+		if (m_sys.link(e.port) == rtl837x_system::LINK_DOWN)
+			return until < now;
+		learn(e);
+		return true;
+	});
+	update();
 }
 
 std::vector<u32> fabric::inputs() const
@@ -64,6 +101,7 @@ std::vector<u32> fabric::inputs() const
 	std::vector<u32> v;
 	for (u16 r : s_inputs)
 		v.push_back(m_sys.core().reg(r));
+	v.push_back(m_sys.links());
 	v.push_back(m_sys.deaf());
 	return v;
 }
@@ -75,7 +113,7 @@ void fabric::update()
 		return;
 	m_last = std::move(in);
 	m_version = m_sys.tables().version;
-	m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_sys.deaf(), m_cfg));
+	m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_sys.links(), m_sys.deaf(), m_cfg));
 	compiles++;
 }
 

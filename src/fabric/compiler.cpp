@@ -1,5 +1,7 @@
 // compiler.cpp - see compiler.h.
 #include "fabric/compiler.h"
+#include "sys/rma.h"
+#include "sys/trunk.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -19,8 +21,9 @@ enum : u32 { IGMP_TRAP = 0x2a, ETH_P_IP = 0x0800, IPPROTO_IGMP = 2 };
 // RLDP probes (Realtek's RRCP EtherType) and the control register's enable bit
 enum : u32 { ETH_P_RRCP = 0x8899, RLDP_EN = 0x01 };
 // Metadata: bits 9:0 the ingress port's isolation mask; bit 10 set by table 0
-// when the frame came in untagged (table 0 pushes a tag on every frame).
-enum : u64 { META_ISOLATION = 0x3ff, META_UNTAGGED = 0x400 };
+// when the frame came in untagged (table 0 pushes a tag on every frame); bits
+// 13:11 the ingress port's trunk group + 1, 0 without one.
+enum : u64 { META_ISOLATION = 0x3ff, META_UNTAGGED = 0x400, META_TRUNK = 0x3800 };
 static constexpr unsigned CPU_PORT = 9;
 
 static u16 pvid(const switch_core &core, unsigned port)
@@ -40,13 +43,14 @@ static flow make(u8 table, u16 priority)
 	return f;
 }
 
-// To `port` in a VLAN whose entry is `vlan`, the tag on (the frame has one).
-static of_action out(unsigned port)
+// Out of the one port in `ports`, or of one of them: a trunk group's.
+static of_action out(u32 ports)
 {
-	return port == CPU_PORT ? of_action{of_action::CONTROLLER} : of_action{of_action::OUTPUT, port + 1};
+	return ports & (ports - 1) ? of_action{of_action::ONE_OF, ports << 1}
+				   : of_action{of_action::OUTPUT, unsigned(__builtin_ctz(ports)) + 1};
 }
 
-std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b, u16 deaf,
+std::vector<flow> compile_flows(const switch_core &core, const switch_tables &tables, const board &b, u16 links, u16 deaf,
 				const fabric_config &cfg)
 {
 	std::vector<flow> fl;
@@ -58,12 +62,37 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	// 00 disabled all forward nothing (learning would learn: not modelled).
 	// The CPU port always forwards.
 	auto forwarding = [&](unsigned p) { return p == CPU_PORT || (core.reg(MSTP_STATES) >> (2 * p) & 3) == 3; };
+	u32 up = 0;
+	for (unsigned p = 0; p < CPU_PORT; p++)
+		up |= u32(forwarding(p)) << p;
 	auto isolation = [&](unsigned p) -> u64 {
 		u64 m = core.reg(PORT_ISOLATION + 4 * p) & 0x3ff;
+		if (trunk_of(core, p) >= 0)
+			m &= ~u64(trunk_ports(core, p));	// nor back out of its trunk group
 		for (unsigned q : ports)
 			if (!forwarding(q))
 				m &= ~(1ull << q);	// nothing leaves through a port that isn't forwarding
 		return m;
+	};
+	// A frame in the VLAN whose entry is `vl` goes to its members in `to`: the
+	// tagged ones and the CPU first, then with the tag popped the untagged
+	// ones. A trunk group is one of them, tagged as its first member is.
+	auto spread = [&](flow &f, u32 vl, u64 to) {
+		std::vector<of_action> tag, untag;
+		u32 left = u32(to) & ((vl & VLAN_VALID) ? vl & 0x3ff : 0);
+		for (unsigned p : ports) {
+			if (!(left >> p & 1))
+				continue;
+			u32 const same = left & trunk_ports(core, p);
+			(untagged(vl, p) ? untag : tag).push_back(out(same));
+			left &= ~same;
+		}
+		if (left >> CPU_PORT & 1)
+			tag.push_back({of_action::CONTROLLER});
+		f.actions.insert(f.actions.end(), tag.begin(), tag.end());
+		if (!untag.empty())
+			f.actions.push_back({of_action::POP_VLAN});
+		f.actions.insert(f.actions.end(), untag.begin(), untag.end());
 	};
 
 	// 0: a port that is down at its own end alone takes nothing in. OVS drops its
@@ -75,7 +104,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			fl.push_back(drop);
 		}
 	// 0: a port that isn't forwarding takes in only BPDUs, which reach the CPU
-	// (silicon: "BPDUs reach the CPU even on a blocked port"; LACP doesn't).
+	// (silicon: "BPDUs reach the CPU even on a blocked port"; LACP doesn't,
+	// unless it is trapped, below).
 	for (unsigned p : ports) {
 		if (forwarding(p))
 			continue;
@@ -88,6 +118,19 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		bpdu.dst = {0x01, 0x80, 0xc2, 0x00, 0x00, 0x00};
 		bpdu.actions.push_back({of_action::CONTROLLER});
 		fl.push_back(bpdu);
+	}
+	// 0: the reserved multicast addresses that the firmware has the chip trap
+	// or drop (sys/rma.h), from any port and before anything else.
+	for (auto &r : RESERVED_MACS) {
+		rma const act = rma_action(core, r);
+		if (act == rma::FORWARD)
+			continue;
+		flow f = make(TABLE_CLASSIFY, 270);
+		f.has_dst = true;
+		f.dst = {0x01, 0x80, 0xc2, 0x00, 0x00, r.last};
+		if (act == rma::TRAP)
+			f.actions.push_back({of_action::CONTROLLER});
+		fl.push_back(f);
 	}
 	// 0: with loop detection on, every RLDP probe goes to the chip's RLDP
 	// engine (fabric.cpp), from any port, a blocked one too: the engine keeps
@@ -104,6 +147,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		unsigned const mode = (core.reg(REG_INGRESS) >> (2 * p)) & 3;
 		bool const filter = filtering && (core.reg(VLAN_IGR_FLTR) >> p & 1);
 		u16 const pv = pvid(core, p);
+		u64 const trunk = u64(trunk_of(core, p) + 1) << 11;
+		u64 const meta = isolation(p) | trunk, meta_mask = META_ISOLATION | (trunk ? META_TRUNK : 0);
 		if (mode != 1 && (!filter || member(tables.vlan(pv), p))) {
 			for (int tagged = 0; tagged < 2; tagged++) {	// untagged, priority-tagged
 				flow f = make(TABLE_CLASSIFY, 200);
@@ -112,8 +157,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 				if (!tagged)
 					f.actions.push_back({of_action::PUSH_VLAN, 0x8100});
 				f.actions.push_back({of_action::SET_VID, pv});
-				f.write_meta = isolation(p) | (tagged ? 0 : META_UNTAGGED);
-				f.write_meta_mask = META_ISOLATION | META_UNTAGGED;
+				f.write_meta = meta | (tagged ? 0 : META_UNTAGGED);
+				f.write_meta_mask = meta_mask | META_UNTAGGED;
 				f.goto_table = TABLE_LEARN;
 				fl.push_back(f);
 			}
@@ -125,8 +170,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			f.in_port = p + 1;
 			f.vlan_vid = flow::VID_PRESENT;
 			f.vlan_mask = flow::VID_PRESENT;
-			f.write_meta = isolation(p);
-			f.write_meta_mask = 0x3ff;
+			f.write_meta = meta;
+			f.write_meta_mask = meta_mask;
 			f.goto_table = TABLE_LEARN;
 			fl.push_back(f);
 			continue;
@@ -137,8 +182,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			flow f = make(TABLE_CLASSIFY, 100);
 			f.in_port = p + 1;
 			f.vlan_vid = flow::VID_PRESENT | v;
-			f.write_meta = isolation(p);
-			f.write_meta_mask = 0x3ff;
+			f.write_meta = meta;
+			f.write_meta_mask = meta_mask;
 			f.goto_table = TABLE_LEARN;
 			fl.push_back(f);
 		}
@@ -158,7 +203,14 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		l.vlan_vid = flow::VID_PRESENT | vid;
 		l.has_src = true;
 		std::copy(mac, mac + 6, l.src.begin());
-		if (q != CPU_PORT)
+		bool const cut_off = !(links >> q & 1) && links & trunk_ports(core, q) && !switch_tables::is_static(e);
+		if (q != CPU_PORT && trunk_of(core, q) >= 0 && !cut_off) {
+			// known on each port of its trunk group. (The chip's entry goes
+			// to the port of the last frame. This one stays, but if its own
+			// has lost its link, the next frame takes it to another.)
+			l.meta = u64(trunk_of(core, q) + 1) << 11;
+			l.meta_mask = META_TRUNK;
+		} else if (q != CPU_PORT)
 			l.in_port = q + 1;	// the CPU's own: from no front port
 		if (!switch_tables::is_static(e)) {
 			l.idle_timeout = cfg.ageing_s;
@@ -174,11 +226,14 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 		flow drop = d;
 		drop.priority = 90;	// isolated from the ingress port
 		fl.push_back(drop);
-		d.meta = d.meta_mask = 1ull << q;
-		if (forwarding(q)) {
-			if (q != CPU_PORT && untagged(tables.vlan(vid), q))
+		u32 const to = trunk_ports(core, q) & up;	// its port, or those of its trunk group
+		d.meta = d.meta_mask = to ? to & -to : 1u << q;
+		if (q == CPU_PORT)
+			d.actions.push_back({of_action::CONTROLLER});
+		else if (to) {
+			if (untagged(tables.vlan(vid), q))
 				d.actions.push_back({of_action::POP_VLAN});
-			d.actions.push_back(out(q));
+			d.actions.push_back(out(to));
 		}
 		fl.push_back(d);
 	}
@@ -237,18 +292,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			f.vlan_vid = flow::VID_PRESENT | v;
 			f.meta = m;
 			f.meta_mask = 0x3ff;
-			std::vector<unsigned> tag, untag;
-			for (unsigned p : ports)
-				if (member(vl, p) && (m >> p & 1))
-					(untagged(vl, p) ? untag : tag).push_back(p);
-			if (member(vl, CPU_PORT) && (m >> CPU_PORT & 1))
-				tag.push_back(CPU_PORT);
-			for (unsigned p : tag)
-				f.actions.push_back(out(p));
-			if (!untag.empty())
-				f.actions.push_back({of_action::POP_VLAN});
-			for (unsigned p : untag)
-				f.actions.push_back(out(p));
+			spread(f, vl, m);
 			if (!f.actions.empty())
 				fl.push_back(f);
 		}
@@ -258,8 +302,8 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	// member mask (RTLPlayground's non-IPMC_USES_L3MC path, entry_to_l2mc;
 	// LUT_IPMC_HASH clear) - goes to the entry's members in that VLAN only, tagged and
 	// untagged as table 3 does, within the isolation mask; an empty set drops.
-	// Only 01:00:5e (IPv4 multicast): the static 01:80:c2 link-local entries
-	// RTLPlayground installs are not modelled yet.
+	// Only 01:00:5e (IPv4 multicast): the static entries RTLPlayground installs
+	// for 01:80:c2:00:00:00, for a chip that forwards it, are not modelled yet.
 	bool const ip_lookup = core.reg(L2_CTRL) & L2_CTRL_LUT_IPMC_HASH;
 	for (auto &e : tables.l2()) {
 		if (ip_lookup || !e.present || switch_tables::is_l3mc(e))
@@ -280,18 +324,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 			f.meta_mask = 0x3ff;
 			f.has_dst = true;
 			std::copy(mac, mac + 6, f.dst.begin());
-			std::vector<unsigned> tag, untag;
-			for (unsigned p : ports)
-				if ((mm >> p & 1) && member(vl, p) && (m >> p & 1))
-					(untagged(vl, p) ? untag : tag).push_back(p);
-			if ((mm >> CPU_PORT & 1) && member(vl, CPU_PORT) && (m >> CPU_PORT & 1))
-				tag.push_back(CPU_PORT);
-			for (unsigned p : tag)
-				f.actions.push_back(out(p));
-			if (!untag.empty())
-				f.actions.push_back({of_action::POP_VLAN});
-			for (unsigned p : untag)
-				f.actions.push_back(out(p));
+			spread(f, vl, m & mm);
 			fl.push_back(f);
 		}
 	}
@@ -333,18 +366,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 				f.eth_type = ETH_P_IP;
 				f.has_ipv4_dst = true;
 				f.ipv4_dst = d;
-				std::vector<unsigned> tag, untag;
-				for (unsigned p : ports)
-					if ((mm >> p & 1) && member(vl, p) && (m >> p & 1))
-						(untagged(vl, p) ? untag : tag).push_back(p);
-				if ((mm >> CPU_PORT & 1) && member(vl, CPU_PORT) && (m >> CPU_PORT & 1))
-					tag.push_back(CPU_PORT);
-				for (unsigned p : tag)
-					f.actions.push_back(out(p));
-				if (!untag.empty())
-					f.actions.push_back({of_action::POP_VLAN});
-				for (unsigned p : untag)
-					f.actions.push_back(out(p));
+				spread(f, vl, m & mm);
 				fl.push_back(f);	// no actions: a known group with no member here drops
 			}
 		}

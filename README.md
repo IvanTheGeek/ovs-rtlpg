@@ -23,7 +23,8 @@ whole thing behaves as a real managed switch with an IP. See
 - The fabric: a compiler from the chip's register state to an OpenFlow flow
   set, so OVS forwards exactly as the firmware configured the chip — VLANs,
   PVIDs, accepted frame types, the ingress filter, isolation, L2 learning and
-  ageing.
+  ageing, STP's port states, link aggregation, and what the chip keeps for its
+  CPU or drops (IGMP, BPDUs, LACP, LLDP).
 
 Not modelled: analog PHY/SerDes behaviour, line-rate throughput or latency,
 the exact L2 hash/capacity, and the boot ROM. A chip reset reloads the code
@@ -68,10 +69,11 @@ While a peer is connected the firmware's clock is held to the wall clock, so
 protocol timers agree with the peer (`--no-realtime` turns that off).
 
 Both this socket and control mode's `nic inject` bypass the OVS flow
-tables. Injection checks link state and models some traps and learning,
-so a successful receive can exercise firmware even when a VLAN rule would
-block the frame. To test isolation, send traffic between front ports over
-OVS and check delivery on both allowed and blocked paths.
+tables. Both trap or drop BPDUs, LACP and LLDP frames as the firmware has
+the chip do; injection also checks link state and models the IGMP trap and
+learning. So a successful receive can exercise firmware even when a VLAN
+rule would block the frame. To test isolation, send traffic between front
+ports over OVS and check delivery on both allowed and blocked paths.
 
 For the full switch, rtlsim is the OpenFlow controller of an OVS bridge:
 
@@ -219,7 +221,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, BPDUs, LACP and LLDP, link aggregation, a port's addresses when its link goes, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -233,6 +235,8 @@ beside this checkout. They use this repository's simulator and libraries
 - **`tests/bank`** exercises code and constants in BANK1-3 called across banks.
 - **`tests/flashbusy`** checks the rule that banked code doesn't run while
   the flash is busy, and **`tests/cov`** the coverage dump.
+- **`tests/ofp`** stands in for OVS on the OpenFlow connection: which hosts
+  stay learned when OVS connects anew.
 - **`tests/fw`** drives a firmware image through control mode
   (`test_control.py`) and the early-reset hang model (`test_early_reset.py`).
 - **`tests/flash`** is the flash model's own test, on the host.
@@ -244,6 +248,10 @@ beside this checkout. They use this repository's simulator and libraries
   a copper module or by its MAC.
 - **`tests/topo`**: what `tools/rtlswitch.py` plugs into an SFP cage comes with
   a module.
+- **`tests/rma`** follows BPDUs, LACP and LLDP frames through the compiled
+  flows, and by the ways around them: forwarded, trapped to the CPU, dropped.
+- **`tests/trunk`** does the same with a trunk group: a frame goes out of one of
+  its ports, and never back into it.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 

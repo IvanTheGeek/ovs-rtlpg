@@ -21,6 +21,7 @@
 #include "sys/rtl8238b.h"
 #include "sys/bankcheck.h"
 
+#include <chrono>
 #include <cstdio>
 #include <deque>
 #include <memory>
@@ -70,6 +71,9 @@ public:
 	void set_link(unsigned phys_port, int speed);
 	int link(unsigned phys_port) const;
 	bool cable(unsigned phys_port) const { return m_link[phys_port] != LINK_DOWN; }		// is there one, link or not
+	auto link_lost(unsigned phys_port) const { return m_link_lost[phys_port]; }	// when the port last lost one
+	u16 links() const;		// the ports that have one, bit n physical port n
+	u16 linked() const;		// ... or are in a trunk group with one that has
 	int ends_down(unsigned phys_port) const;
 	u16 deaf() const;		// the ports with 1, bit n physical port n
 	std::function<void(unsigned phys_port)> phy_switched;
@@ -167,6 +171,8 @@ private:
 	void model_los();
 	void model_pse();
 	void model_code_ram_load();
+	void model_trunks();
+	void forget(u16 ports);
 	u8 busy_read(u32 flash_addr, u16 addr, bool code, bool cpu);
 
 	rtl837x_cpu m_cpu;
@@ -207,7 +213,8 @@ private:
 	u8 offer(u8 phy) const;
 	void negotiate(u8 phy);
 	void phy_status(u8 phy);
-	void link_changed(unsigned phys_port);
+	void link_changed(unsigned phys_port, bool was);	// was: it had one before
+	std::chrono::steady_clock::time_point m_link_lost[10];
 	void relink(unsigned phys_port, const std::function<void()> &change);
 	void model_cages();
 	u32 force_mac(unsigned phys_port, u32 v);

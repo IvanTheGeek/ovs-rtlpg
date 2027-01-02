@@ -58,6 +58,7 @@ $(BUILD)/test_flash_dev: tests/flash/test_flash_dev.c src/sys/flash_dev.c src/sy
 
 test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	$(BUILD)/test_flash_dev
+	python3 tests/ofp/test_ofp.py --rtlsim $(BUILD)/rtlsim
 	$(MAKE) -C tests/isa RTLSIM=$(abspath $(BUILD)/rtlsim) SDCC_DIR=$(SDCC_DIR)
 	$(MAKE) -C tests/bank RTLSIM=$(abspath $(BUILD)/rtlsim) SDCC_DIR=$(SDCC_DIR)
 	$(MAKE) -C tests/flashbusy RTLSIM=$(abspath $(BUILD)/rtlsim) SDCC_DIR=$(SDCC_DIR)
@@ -70,6 +71,9 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	python3 tests/phy/test_sfp_speed.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/phy/test_one_end.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/topo/test_cages.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/rma/test_rma.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/trunk/test_trunk.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/chip/test_link_down.py --rtlsim $(BUILD)/rtlsim
 ifneq ($(FW_IMAGE),)
 	python3 tests/fw/test_control.py $(FW_IMAGE) $(FWB) --rtlsim $(BUILD)/rtlsim
 ifneq ($(FW_BOOT_IMAGE),)

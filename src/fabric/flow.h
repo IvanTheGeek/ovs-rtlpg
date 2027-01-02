@@ -11,8 +11,9 @@
 #include <vector>
 
 struct of_action {
-	enum type_t { OUTPUT, CONTROLLER, PUSH_VLAN, POP_VLAN, SET_VID } type;
-	u32 arg = 0;		// OUTPUT: OpenFlow port; SET_VID: the VID
+	enum type_t { OUTPUT, CONTROLLER, PUSH_VLAN, POP_VLAN, SET_VID, ONE_OF } type;
+	u32 arg = 0;		// OUTPUT: OpenFlow port; SET_VID: the VID; ONE_OF: bit n OpenFlow
+				// port n, of which OVS picks one that has a link (sys/trunk.h)
 };
 
 struct flow {
@@ -39,6 +40,7 @@ struct flow {
 	int goto_table = -1;
 	u16 idle_timeout = 0;
 	bool send_removed = false;
+	u64 cookie = 0;				// of_controller's: one for each time it is installed
 
 	// the table, priority and match: what tells two flows apart
 	std::string match_text() const;

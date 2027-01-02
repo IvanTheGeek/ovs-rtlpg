@@ -2,6 +2,7 @@
 #include "ctl/control.h"
 #include "ctl/symmap.h"
 #include "sys/rldp.h"
+#include "sys/rma.h"
 #include "sys/report.h"
 
 #include <algorithm>
@@ -486,7 +487,7 @@ std::string controller::run_until(const std::vector<std::string> &w)
 // frame in on a forwarding port (MSTP_STATES 11) teaches the L2 table its
 // unicast source in its VLAN - the frame's tag, else the port's PVID. No
 // ageing here (the fabric ages entries by idle flows): an entry stays until
-// the firmware flushes it.
+// the firmware flushes it, or the port loses its link.
 void controller::learn(unsigned p, const std::vector<u8> &f)
 {
 	switch_core &c = m_sys->core();
@@ -600,16 +601,17 @@ bool controller::request(const std::string &line, std::string &reply)
 			// the CPU as it came in, with no 802.1Q tag
 			bool const igmp = f.size() >= 24 && f[12] == 0x08 && f[13] == 0x00 && f[23] == 2 &&
 					  (m_sys->core().reg(u16(0x52a0 + 4 * p)) & 0x2a) == 0x2a;
-			if (m_sys->link(p) != rtl837x_system::LINK_DOWN && f.size() >= 14)
+			rma const fate = rma_fate(m_sys->core(), f.data(), f.size());
+			if (m_sys->link(p) != rtl837x_system::LINK_DOWN && f.size() >= 14 && fate == rma::FORWARD)
 				learn(p, f);
-			if (m_sys->link(p) == rtl837x_system::LINK_DOWN)
+			if (m_sys->link(p) == rtl837x_system::LINK_DOWN || fate == rma::DROP)
 				reply = "ok dropped";			// nothing arrives on a port without a link
 			else if (f.size() >= 15 && f[12] == 0x88 && f[13] == 0x99 && f[14] == 0x23) {
 				m_rldp->rx(p, f.data(), f.size());	// a loop-detection probe: the chip's
 				reply = "ok taken";
 			} else
 				{
-				bool const taken = !m_sys->held() && m_sys->nic().receive(p, f.data(), f.size(), igmp);
+				bool const taken = !m_sys->held() && m_sys->nic().receive(p, f.data(), f.size(), igmp || fate == rma::TRAP);
 				if (taken)
 					m_ring_full = false;
 				reply = taken ? "ok taken" : "ok dropped";
