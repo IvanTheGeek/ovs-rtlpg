@@ -333,13 +333,13 @@ def nobody_listens(here, there):
         room = int(f.read())
     with End(there, here) as end, Rtlsim(*cable) as sim:
         sim.do(*["anew"] * (room + 20), "100h", "1000", "nothing")
-        got = [end.heard()]
+        got = end.heard()		# the last one may be among them: it comes as soon as there is room
         sim.do("nothing")
-        got.append(end.heard())
+        got += end.heard()
         end.say(ANSWER, ALL)
-        got.append(sim.look().link())
-    check(0 < len(got[0]) < room + 20 and set(got[0]) == {(BEGINS, ALL)} and got[1:] == [[(BEGINS, 0x10)], "1000f"],
-          f"{room + 20} times anew for one that doesn't read: it gets {len(got[0])} of them, and what holds in the end: {got[1:]}")
+        link = sim.look().link()
+    check(1 < len(got) < room + 20 and set(got[:-1]) == {(BEGINS, ALL)} and got[-1] == (BEGINS, 0x10) and link == "1000f",
+          f"{room + 20} times anew for one that doesn't read: {len(got) - 1} of them come, and then what holds in the end: {got[-1:]}, {link}")
 
     with End(there, here) as end, Rtlsim(*cable) as sim:
         sim.do("look")
