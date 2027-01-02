@@ -14,8 +14,15 @@ its start. Then, for a PHY in the switch chip itself:
 - with --ofp, the switch is asked to take up a port that was off.
 A PHY in another chip, as an RTL8373's ports 0 to 3 have it, is as before the
 reset: set to one speed, or off.
+That chip, an RTL8224, has a reset of its own, a GPIO pin, if the board file
+names it. The firmware pulls the pin down and up again at its start:
+- while it is low the four ports have no link, whatever their PHYs are told, and
+  the switch's own ports keep theirs;
+- then they offer all they have, and link by that;
+- a pin that is an input is up, also if the firmware's reset made it one;
+- with --ofp, the switch is asked to take the four ports down and up.
 """
-import argparse, os, sys, tempfile
+import argparse, json, os, sys, tempfile
 from test_negotiation import AN, CONTROL, POWER, Bench, phy, port_speed
 from test_port_off import BOARD, HERE, OFF, ON, P, Q, code, port_mods, power, reg_write, write_image
 from rtlsim_ctl import Sim
@@ -31,6 +38,69 @@ def check(cond, msg):
     global failures
     print(("PASS  " if cond else "FAIL  ") + msg)
     failures += not cond
+
+
+def level(pin, high):
+    """What an output pin of the switch chip has, as RTLPlayground's gpio_output() writes it"""
+    return reg_write(0x3c + pin // 32 * 4, high << pin % 32)
+
+
+def output(pin, on=1):
+    """... and that it is an output, or an input. gpio_output_setup() writes the level first"""
+    return reg_write(0x4c + pin // 32 * 4, on << pin % 32)
+
+
+def second_chip(rtlsim, image, d):
+    """An RTL8224 whose reset is the first or the last pin of either half, and one whose board file doesn't name it"""
+    with open(RTL8373) as f:
+        board = json.load(f)
+    path = os.path.join(d, "board.json")
+    for pin in (0, 31, 32, 63, None):
+        board["chips"] = [{"type": "rtl8224"} if pin is None else {"type": "rtl8224", "reset_gpio": pin}]
+        with open(path, "w") as f:
+            json.dump(board, f)
+        wired, name = pin or 0, "a board without that pin" if pin is None else f"the RTL8224's reset on pin {pin}"
+        with Sim(image, board=path, rtlsim=rtlsim, args=["--quiet"]) as sim:
+            ports = {p: Bench(sim, p) for p in (0, 3, 4, 7)}
+            for p, b in ports.items():
+                sim.link(p, speed="2g5")
+                b.write(port_speed(p, "100f") + phy(p, (30, 0x141), 0x80aa))
+            b = ports[0]
+
+            def links():
+                return [b.link() for b in ports.values()]
+
+            def registers():
+                return [[b.phy(r) for r in REGISTERS] for b in ports.values()]
+            was, slow = registers(), ["100f"] * 4
+            b.write(level(wired, 0) + output(wired ^ 1) + output(wired ^ 32))
+            got = links()
+            check(got == slow and registers() == was, f"{name}: low but an input, and two others low: nothing changes {got}")
+            b.write(output(wired))
+            held = links()
+            b.write(port_speed(0, "10f") + power(OFF, 3) + power(ON, 3))
+            still = links()
+            b.write(level(wired, 1))
+            up, regs = links(), registers()
+            want = [[None, None, *slow[2:]]] * 2 + [["2500f", "2500f", *slow[2:]]]
+            if pin is None:
+                want = [slow, ["10f", *slow[1:]], ["10f", *slow[1:]]]
+            check([held, still, up] == want, f"{name}: the four ports while it is low, told something meanwhile, and once it is up {[held, still, up]}")
+            if pin is not None:
+                check(regs == [START] * 2 + was[2:], f"... the RTL8224's registers are as at power-on, and the switch's own as they were "
+                      + " ".join(f"{r:#06x}" for r in regs[0]))
+                b.write(port_speed(0, "100f") + level(wired, 0))
+                held = links()
+                sim.reset()
+                got = links()
+                check((held, got) == ([None, None, *slow[2:]], ["2500f", "2500f", *slow[2:]]), f"... low as the switch chip is reset: up again by that {[held, got]}")
+    board["chips"] = [{"type": "rtl8224", "reset_gpio": 36}]
+    with open(path, "w") as f:
+        json.dump(board, f)
+    write_image(image, code(level(36, 1) + output(36)), code(level(36, 0)), code(level(36, 1)))
+    got = [sorted(g) for g in port_mods(rtlsim, image, os.path.join(d, "s"), "--board", path, ports=range(8))]
+    took = [[(p, down) for p in range(4)] for down in (True, False)]
+    check(got == [[], *took, *took], f"--ofp: the switch is asked to take the four ports down and up {got}")
 
 
 def main():
@@ -71,6 +141,7 @@ def main():
         got = port_mods(a.rtlsim, image, os.path.join(d, "s"))
         check(got == [[], [(P, True)], [(P, False)]] + [[(P, True)], [(P, False)]],
               f"--ofp, the port switched off, then a chip reset, twice: the switch is asked to take it down and up {got}")
+        second_chip(a.rtlsim, image, d)
     print("test_reset: " + ("ALL PASS" if not failures else f"{failures} FAILED"))
     return 1 if failures else 0
 

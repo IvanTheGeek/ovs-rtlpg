@@ -188,11 +188,13 @@ private:
 	u16 m_copper = 0;		// ports with a PHY: the board's, but for its SFP cages
 	u16 m_10g = 0;			// ... those whose PHY does 10G, not 2.5G
 	u16 m_negotiating = 0;		// ... those that are on, and negotiate
+	u16 m_held_phys = 0;		// ... an RTL8224's, while its reset pin is low
 	u8 m_offer[10] = {};		// what each offers since it last began to, and
 	u8 m_other[10] = {};		// what the cable's other end does: a bit each (OFFERS)
 	u8 offer(u8 phy) const;
 	void negotiate(u8 phy);
 	void reset_phys(u16 phys);
+	void rtl8224_pin();
 	void phy_status(u8 phy);
 	void link_changed(unsigned phys_port);
 	void relink(unsigned phys_port, const std::function<void()> &change);
