@@ -409,6 +409,9 @@ int main(int argc, char **argv)
 		fprintf(stderr, "rtlsim: %s\n", e.what());
 		return 1;
 	}
+	// What the files hold is read once: a power cut goes on with the same
+	std::vector<u8> const secreg = flash_secreg ? load(flash_secreg) : std::vector<u8>();
+	std::vector<std::pair<unsigned, std::vector<u8>>> modules;	// by SFP slot
 	// The chip around the flash, as the command line has it (again after a
 	// power cut in control mode); nullptr after saying what was wrong.
 	system_factory make_system = [&](std::unique_ptr<flash_controller> flash) -> std::unique_ptr<rtl837x_system> {
@@ -433,7 +436,7 @@ int main(int argc, char **argv)
 		if (powercut_after >= 0)
 			sys.flash().power_cut_after(powercut_after);
 		if (flash_secreg)
-			sys.flash().secreg = load(flash_secreg);
+			sys.flash().secreg = secreg;
 		if (flash_ops && !sys.flash().op_log && !(sys.flash().op_log = fopen(flash_ops, "w"))) {
 			fprintf(stderr, "rtlsim: cannot write %s\n", flash_ops);
 			return nullptr;
@@ -453,12 +456,7 @@ int main(int argc, char **argv)
 					}
 				};
 		}
-		for (auto &[slot, path] : sfps) {
-			std::vector<u8> e = load(path.c_str());
-			if (e.size() != 256 && e.size() != 512) {
-				fprintf(stderr, "rtlsim: %s: an SFP EEPROM is 256 or 512 bytes\n", path.c_str());
-				return nullptr;
-			}
+		for (auto &[slot, e] : modules) {
 			if (!sys.set_sfp(slot, e)) {
 				fprintf(stderr, "rtlsim: the %s board has no SFP slot %u\n", sys.board_info().name.c_str(), slot);
 				return nullptr;
@@ -472,6 +470,14 @@ int main(int argc, char **argv)
 			given |= slot == c.slot;
 		if (!c.module.empty() && !given)
 			sfps.emplace_back(c.slot, c.module);
+	}
+	for (auto &[slot, path] : sfps) {
+		modules.emplace_back(slot, load(path.c_str()));
+		size_t const n = modules.back().second.size();
+		if (n != 256 && n != 512) {
+			fprintf(stderr, "rtlsim: %s: an SFP EEPROM is 256 or 512 bytes\n", path.c_str());
+			return 1;
+		}
 	}
 	auto sysp = make_system(std::move(flash));
 	if (!sysp)

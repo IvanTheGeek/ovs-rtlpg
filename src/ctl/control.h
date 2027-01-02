@@ -17,7 +17,9 @@
 //
 // One request per line; one reply line, "ok ..." or "err <why>", or for
 // bulk "ok <n>" and n more lines. Times in requests are ms, with up to three
-// decimals. The client stops by closing the socket or with quit.
+// decimals. What an err answers has done nothing: a number that is too large
+// isn't cut to fit, and an address doesn't wrap at the end of its space.
+// The client stops by closing the socket or with quit.
 //
 //   time                              ok <cycles> <t>
 //   run <ms>                          ok <t>, or ok halt <t> (sjmp .)
@@ -36,9 +38,10 @@
 //   sym <name>                        ok <space> 0x<addr> <size> (space as for peek;
 //                                     size: up to the next global of its area)
 //   peek <loc> <len>                  ok <hex>
-//       <loc>: <space>:<addr or symbol>, or a symbol. Spaces: x xdata, i
-//       idata (0-0xff), s SFR (as the CPU reads it), c code in the current
-//       bank, b<n> code in bank n (below 0x4000: the common code RAM)
+//       <loc>: <space>:<addr or symbol>, or a symbol, or an address in c.
+//       Spaces: x xdata, i idata (0-0xff), s SFR (0x80-0xff, as the CPU reads
+//       it), c code in the current bank, b<n> code in bank n (below 0x4000:
+//       the common code RAM)
 //   poke <loc> <hex>                  ok (x, i and s)
 //   uart write <text>                 ok; onto the wire, after what is on it: a byte
 //       arrives every character time (10 bit-times at the programmed baud
@@ -139,7 +142,8 @@
 //   reset                             ok <t>: a chip reset, as the firmware's
 //                                     (an early one hangs the chip too, below)
 //   powercut                          ok <t>: off and on: a new chip around the same
-//                                     flash; links stay as they are
+//                                     flash; links stay as they are, and so do the
+//                                     modules (--sfp's files aren't read again)
 //   quit                              ok, and rtlsim exits: 0; 7 if a chip reset
 //                                     hung the chip (below); else 6 if the firmware
 //                                     read the bank window while the flash was busy
@@ -149,7 +153,9 @@
 // µs, a controller command (status, write enable, program) 1 µs, a data
 // read 8 µs: fitted to the 8x, where a 4-byte flash_write_bytes() takes
 // 49-55 µs and a 256-byte one 1.71 ms (sys/flashctl.h); a 64K block erase
-// 150 ms. While it is busy the bank window reads 0x00 (as the 8x's does) and every fetch, movc or
+// 150 ms. A chip whose datasheet's times sys/flashctl.cpp has takes those
+// instead: a W25Q40CL erases a sector in 30 ms. While it is busy the bank
+// window reads 0x00 (as the 8x's does) and every fetch, movc or
 // movx read from it is a violation: checks lists the first of each
 // operation as flash-busy, with PC, PSBANK, SP and the firmware time. A power
 // cut while an operation is in flight leaves it done in part, in proportion

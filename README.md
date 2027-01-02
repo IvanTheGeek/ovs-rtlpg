@@ -248,9 +248,11 @@ The UART belongs to the socket, not stdin/stdout, and runs at the baud rate
 the firmware programmed (87 µs a character at 115200): TI a character time
 after each SBUF write, and input one character at a time, lost as on an 8051
 if the firmware hasn't read the last. The protocol (one line per
-request: `run`, `run until pc=|uart=|<sym> <op> <value>`, `peek`, `poke`,
-`sym`, `uart write|read`, `nic`, `link`, `checks`, `reset`, `powercut`,
-`quit`) is in `src/ctl/control.h`.
+request: `run`, `run until pc=|uart=|<sym> <op> <value>`, `time`, `peek`,
+`poke`, `sym`, `uart write|read`, `nic`, `link`, `sfp`, `reg`, `phy`, `table`,
+`stat`, `flash`, `holds`, `checks`, `cov`, `reset`, `powercut`, `quit`) is in
+`src/ctl/control.h`. A wrong request gets an `err` and does nothing, also one
+with a number that is too large or an address that isn't there.
 
 `tests/rtlsim_ctl.py` is the Python client; its docstring has the API:
 
@@ -279,7 +281,7 @@ transcripts.
 
 | Target | Covers | Needs |
 |---|---|---|
-| `make test` | ISA vs host, bank mapping, flash busy, coverage, the flash model, what a chip reset leaves behind, the port counters, loop detection, BPDUs, LACP and LLDP, spanning tree's port states, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, its random number, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
+| `make test` | ISA vs host, bank mapping, control mode's requests, flash busy, coverage, the flash model, what a chip reset leaves behind, the port counters, loop detection, BPDUs, LACP and LLDP, spanning tree's port states, link aggregation, rate limits and storm control, port mirroring, IP multicast, a port's PHY, the VLAN and address tables, the chip's count of learned addresses, a port's addresses when its link goes, its random number, the CPU's frames, the 8051's timers and interrupts, control mode and the early-reset model on a firmware image | SDCC |
 | `make check-banks` | boot `FW_IMAGE` with the bank check; fails on any finding | a firmware image and its map |
 
 The tests of the firmware itself (its boot against silicon, the network,
@@ -300,8 +302,9 @@ for what they need, not for a time that should be enough.
 - **`tests/nic`** floods `--nic` with frames: the firmware's clock doesn't
   run ahead of the wall clock.
 - **`tests/bank`** exercises code and constants in BANK1-3 called across banks.
-- **`tests/ctl`** makes a control-mode client's mistakes: a bad number, a
-  client that goes away.
+- **`tests/ctl`** asks for each of control mode's requests, in each of its
+  forms, and makes a client's mistakes: wrong requests, a bad number, a client
+  that goes away.
 - **`tests/flashbusy`** checks the rule that banked code doesn't run while
   the flash is busy, and **`tests/cov`** the coverage dump.
 - **`tests/counters`** has a port's counters read as a firmware reads them,
