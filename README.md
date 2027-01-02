@@ -310,8 +310,9 @@ for what they need, not for a time that should be enough.
   it checks which Open vSwitch is started.
 - **`tests/isa`** builds each program with SDCC (small/medium/large/stack-auto)
   and compares rtlsim's output with the host build's.
-- **`tests/nic`** floods `--nic` with frames: the firmware's clock doesn't
-  run ahead of the wall clock.
+- **`tests/nic`** is the computer on the cable of `--nic`: whether the switch
+  learns it, forgets it, and lets it in. And it floods the cable with frames:
+  the firmware's clock doesn't run ahead of the wall clock.
 - **`tests/bank`** exercises code and constants in BANK1-3 called across banks.
 - **`tests/ctl`** asks for each of control mode's requests, in each of its
   forms, and makes a client's mistakes: wrong requests, a bad number, a client
@@ -363,8 +364,6 @@ for what they need, not for a time that should be enough.
   become, which frames pass which of them, and how they reach OVS.
 - **`tests/mirror`** has what a real switch copied to its mirror port of 303
   frames, and checks that rtlsim does the same.
-- **`tests/nic`** is the computer on the cable of `--nic`: whether the switch
-  learns it, forgets it, and lets it in.
 - **`tests/sdcc-bugs`** holds two SDCC 4.6.0 miscompilations the ISA tests
   surfaced.
 - **`tests/boards`** has `tools/mkboard.py` draft one board from each form
