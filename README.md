@@ -325,8 +325,9 @@ for what they need, not for a time that should be enough.
 - **`tests/ofp`** stands in for OVS on the OpenFlow connection: which hosts
   stay learned when OVS connects anew, that many new ones are learned at once,
   that the flows change in one step, that a chip reset takes them back, that
-  rtlsim reads while it waits to send, and where a host is whose frames a loop
-  brings in at two ports at once.
+  rtlsim reads while it waits to send, where a host is whose frames a loop
+  brings in at two ports at once, and that a port which the firmware shuts is
+  shut before it tells anybody.
 - **`tests/uart`** measures how fast typed characters come in: as fast as the
   serial line has them, and the first one takes its time as well.
 - **`tests/fw`** drives a firmware image through control mode

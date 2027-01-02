@@ -8,10 +8,19 @@
 //   difference.
 // - A packet-in from the learn table is a frame from an unknown source, or
 //   from an address that has moved (switch_tables::learn()): its (VID, MAC) is
-//   learned on its ingress port, once that has a link. Any other packet-in is
-//   for the CPU port's NIC.
+//   learned on its ingress port, once that has a link, and unless the firmware
+//   has shut it meanwhile. Any other packet-in is for the CPU port's NIC.
 // - A learned entry's flow that idles out ages the entry out. Neither
 //   recompiles by itself: update(), after each poll, does it once for all.
+// - On the chip, a port that the firmware shuts is shut at once. OVS lets frames
+//   pass by its old flows until it has gone through all that it knows, and it
+//   begins that no sooner than 5 ms after the last time: up to 5.3 ms after it
+//   said that it has the new ones, and later if the machine is too busy.
+//   Meanwhile the firmware could tell a neighbour, who opens a port, or open
+//   another one itself, and a ring of switches was a loop. So its frames wait,
+//   and so does the opening of a port, until OVS has said so and then answered
+//   ten more questions, one each millisecond: the busier the machine is, the
+//   longer that takes. Nothing waits after any other change.
 // - The RLDP engine (loop detection: sys/rldp.h), its probes sent by
 //   packet-out, so a port the firmware blocked still sends them.
 #ifndef RTLSIM_FABRIC_H
@@ -34,8 +43,10 @@ public:
 	// Recompile if anything changed: at once, but 5 ms later when it is only that
 	// an address moves again that did so before. A loop brings it back within
 	// microseconds, and then no flow changes. And a broadcast storm, with moves all
-	// the time, leaves the firmware its time.
+	// the time, leaves the firmware its time. And send what waited for a port to
+	// be shut.
 	void update();
+	void send(unsigned port, const std::vector<u8> &frame);		// one of the firmware's
 	void tick();		// from the main loop: the RLDP engine, and what came in before its link
 	bool trace = false;
 	u64 learned = 0, aged = 0, compiles = 0;
@@ -71,6 +82,14 @@ private:
 	rldp_engine m_rldp;
 	of_controller::port_count m_counts[10];		// the switch's, the last time
 	u16 m_counted = 0;				// ports with a last time
+
+	// a port that the firmware shuts:
+	using clock = std::chrono::steady_clock;
+	u16 m_open = 0;			// the ports that the flows have as forwarding
+	unsigned m_answers = 0;		// that OVS has yet to give, until the last one is shut for certain
+	u32 m_question = 0;		// the last one that it was asked
+	clock::time_point m_next;	// when to ask the next one
+	std::vector<std::pair<unsigned, std::vector<u8>>> m_waiting;	// frames until then: the port and the frame
 };
 
 #endif

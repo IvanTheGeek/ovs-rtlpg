@@ -61,6 +61,7 @@
 struct fabric_config {
 	u16 ageing_s = 300;		// L2 ageing time
 	u16 cabled = 0;			// the ports that aren't Open vSwitch's (--nic), whose addresses age elsewhere (sys/tables.h)
+	u16 later = 0;			// ports that are forwarding, and only learning in the flows yet (fabric.h): bit n physical port n
 };
 
 enum : u8 {

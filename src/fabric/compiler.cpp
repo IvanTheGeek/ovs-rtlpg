@@ -72,7 +72,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	// MSTP_STATES, 2 bits a port: 11 forwarding; 10 learning, 01 blocking and
 	// 00 disabled all forward nothing, and of these only learning learns:
 	// measured on an RTL8372. The CPU port always forwards.
-	auto state = [&](unsigned p) { return p == CPU_PORT ? 3 : core.reg(MSTP_STATES) >> (2 * p) & 3; };
+	auto state = [&](unsigned p) { return p == CPU_PORT ? 3 : cfg.later >> p & 1 ? 2 : core.reg(MSTP_STATES) >> (2 * p) & 3; };
 	auto forwarding = [&](unsigned p) { return state(p) == 3; };
 	// What a frame can go out of. Not of a port that is down at its own end alone:
 	// OVS has that as up, so it would pick it of a trunk group, and have the

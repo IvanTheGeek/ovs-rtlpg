@@ -600,14 +600,14 @@ int main(int argc, char **argv)
 			peers();
 		};
 	}
+	std::unique_ptr<fabric> fab;
 	sys.nic().transmit = [&](unsigned p, const std::vector<u8> &f) {
 		if (wire && int(p) == nic_port) {
 			wire->send(f);
 			sys.tables().passed(p, true, 1, f.size());
-		} else if (ofp)
-			ofp->packet_out(p, f);
+		} else if (fab)
+			fab->send(p, f);
 	};
-	std::unique_ptr<fabric> fab;
 	if (ofp) {
 		fab = std::make_unique<fabric>(sys, *ofp, fcfg);
 		fab->trace = trace_of;

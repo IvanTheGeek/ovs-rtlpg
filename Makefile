@@ -62,6 +62,7 @@ test: $(BUILD)/rtlsim $(BUILD)/test_flash_dev
 	$(BUILD)/test_flash_dev
 	python3 tests/ofp/test_ofp.py --rtlsim $(BUILD)/rtlsim
 	python3 tests/ofp/test_two_ports.py --rtlsim $(BUILD)/rtlsim
+	python3 tests/ofp/test_shut_port.py --rtlsim $(BUILD)/rtlsim
 	$(MAKE) -C tests/isa RTLSIM=$(abspath $(BUILD)/rtlsim) SDCC_DIR=$(SDCC_DIR)
 	python3 tests/nic/test_pace.py --rtlsim $(BUILD)/rtlsim
 	$(MAKE) -C tests/bank RTLSIM=$(abspath $(BUILD)/rtlsim) SDCC_DIR=$(SDCC_DIR)

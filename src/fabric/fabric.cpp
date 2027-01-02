@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 using namespace std::chrono_literals;
 
@@ -84,6 +85,8 @@ fabric::fabric(rtl837x_system &sys, of_controller &of, const fabric_config &cfg)
 
 void fabric::learn(const early &e)
 {
+	if (!(m_sys.core().reg(0x5310) >> (2 * e.port) & 2))
+		return;		// neither forwarding nor learning, by now: it came in by the old flows
 	if (!m_sys.tables().learn(e.mac.data(), e.vid, e.port))
 		return;
 	learned++;
@@ -117,24 +120,60 @@ std::vector<u32> fabric::inputs() const
 			v.push_back(m_sys.core().reg(u16(i.reg + k * i.step)));
 	v.push_back(m_sys.links());
 	v.push_back(m_sys.deaf());
+	v.push_back(m_cfg.later);
+	return v;
+}
+
+// The ports that are forwarding, in MSTP_STATES
+static u16 forwarding(const switch_core &core)
+{
+	u16 v = 0;
+	for (unsigned p = 0; p < 9; p++)
+		v |= u16((core.reg(0x5310) >> (2 * p) & 3) == 3) << p;
 	return v;
 }
 
 void fabric::update()
 {
+	auto const now = clock::now();
+	auto const ask = [&] {
+		m_question = m_of.ask();
+		m_next = now + 1ms;
+	};
+	u16 const open = forwarding(m_sys.core());
+	bool const shuts = m_open & ~open;
+	if (shuts)
+		m_answers = 11;		// that it has the flows, and ten more
+	else if (m_answers && now >= m_next && m_of.answered(m_question) && --m_answers)
+		ask();
+	m_cfg.later = m_answers ? open & ~m_open : 0;
 	std::vector<u32> in = inputs();
 	auto const &t = m_sys.tables();
-	auto const now = std::chrono::steady_clock::now();
 	if (t.moves != m_moves && !m_waits)
 		m_waits = now + 5ms;
-	if (in == m_last && t.version == m_version && !(m_waits && now >= *m_waits))
-		return;
-	m_last = std::move(in);
-	m_version = t.version;
-	m_moves = t.moves;
-	m_waits.reset();
-	m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_sys.links(), m_sys.deaf(), m_cfg));
-	compiles++;
+	if (in != m_last || t.version != m_version || (m_waits && now >= *m_waits)) {
+		m_last = std::move(in);
+		m_version = t.version;
+		m_moves = t.moves;
+		m_waits.reset();
+		m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_sys.links(), m_sys.deaf(), m_cfg));
+		if (shuts)
+			ask();
+		m_open = open & ~m_cfg.later;
+		compiles++;
+	}
+	if (!m_answers)
+		for (auto &[port, frame] : std::exchange(m_waiting, {}))
+			m_of.packet_out(port, frame);
+}
+
+void fabric::send(unsigned port, const std::vector<u8> &frame)
+{
+	// it may have shut a port since the last update()
+	if (m_answers || m_open & ~forwarding(m_sys.core()) || !m_waiting.empty())
+		m_waiting.emplace_back(port, frame);
+	else
+		m_of.packet_out(port, frame);
 }
 
 

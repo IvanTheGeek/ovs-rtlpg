@@ -167,6 +167,18 @@ answers and notices wait for room, so each could wait for the other once some
 hundred hosts come or go at the same time: the whole simulated switch stood
 still, until OVS gave up after 10 s.
 
+A port that the firmware shuts is shut before anybody hears of it. On the chip it
+is shut at once. OVS lets frames pass by its old flows until it has gone through
+what it knows, up to 5.3 ms after it said that it has the new ones (3.5.0, with
+other flows changing meanwhile, or 24 busy programs on 16 processors). In that
+time a neighbour could hear of it from the firmware and open a port of its own,
+and a ring of switches was a loop for a moment. So the firmware's frames wait
+until OVS has said so (`OFPT_BARRIER_REPLY`) and then answered ten more such
+questions, one each millisecond at most, and so does the opening of another port.
+That takes about 12 ms, and longer on a machine that is so busy that OVS is late
+with everything. Nothing waits after any other change. And the hosts' frames
+never do, nor the chip's own loop probes, nor what goes out on `--nic`'s wire.
+
 Built:
 | Table | Job | From |
 |---|---|---|
