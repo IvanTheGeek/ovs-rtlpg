@@ -83,7 +83,8 @@ NO_PIN = {"type": "rtl8224", "comment": "the RTL8373 path's PHYs; not modelled y
 # What a machine with an RTL8224 says of it, and what its board file has then
 SECOND_CHIP = {
     "on GPIO37": ("\n\t.sds_settings[0] = EPHY_RTL8224(GPIO37),", {"type": "rtl8224", "reset_gpio": 37}),
-    "GPIO_NA": ("\n\t.sds_settings[0] = EPHY_RTL8224( GPIO_NA ),", NO_PIN),
+    "on GPIO38, with spaces": ("\n\t.sds_settings[0]=EPHY_RTL8224( GPIO38 ) ,", {"type": "rtl8224", "reset_gpio": 38}),
+    "GPIO_NA": ("\n\t.sds_settings[0] = EPHY_RTL8224(GPIO_NA),", NO_PIN),
     "only in a comment": ("\n\t// .sds_settings[0] = EPHY_RTL8224(GPIO37),", NO_PIN),
     "from before sds_settings": ("", NO_PIN),
 }

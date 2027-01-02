@@ -20,8 +20,8 @@ MACHINE_init.c instead.
   sfp_port[cage - 1] its pins.
 - Chips: an RTL8373 board gets the RTL8224 PHYs the firmware's RTL8373 path
   drives, with the GPIO pin that resets them if EPHY_RTL8224() names one (not
-  GPIO_NA: none, or not known); a board whose init code loads an RTL8238B gets it, at PSE_ADDR on
-  the GPIO pins the code bit-bangs.
+  GPIO_NA: none, or not known); a board whose init code loads an RTL8238B gets
+  it, at PSE_ADDR on the GPIO pins the code bit-bangs.
 - Flash: the source doesn't say (61 boards put the factory MAC at 0x1FC000,
   the 512K ones included), but RTLPlayground's pages do for most: the table in
   doc/supported_devices.md, and the one on the PCB's page in doc/devices/. It
