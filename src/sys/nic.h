@@ -17,7 +17,7 @@
 //   frame and then reads 0x7874/0x787c and releases with 0x784c, consistently. A frame arrives with the
 //   CPU tag after the MACs (0x8899, version 4, reason, flags, the ingress
 //   port) and an 802.1Q tag after that (the port's PVID if it came in
-//   untagged), so the EtherType is at offset 24.
+//   untagged, or with VLAN number 0), so the EtherType is at offset 24.
 // - TX area: NIC_BUFFSIZE_TX (0x7844) slots. CPU_TX_CURR_PKT (0x7890) is
 //   where the next frame goes, NIC_TX_CURR_PKT (0x7884) the same here. The
 //   firmware DMAs a descriptor (seq, checksum offload 0x07, -, -, length LE,

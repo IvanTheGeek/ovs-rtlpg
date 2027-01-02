@@ -484,16 +484,17 @@ std::string controller::run_until(const std::vector<std::string> &w)
 // Hardware learning, as the fabric does it (fabric.cpp, the learn table): a
 // frame in on a port that is forwarding or learning (MSTP_STATES 11 and 10)
 // teaches the L2 table its unicast source in its VLAN - the frame's tag, else
-// the port's PVID. No ageing here (the fabric ages entries by idle flows): an
-// entry stays until the firmware flushes it.
+// the port's PVID, also if the tag has VLAN number 0, for a priority alone. No
+// ageing here (the fabric ages entries by idle flows): an entry stays until
+// the firmware flushes it.
 void controller::learn(unsigned p, const std::vector<u8> &f)
 {
 	switch_core &c = m_sys->core();
 	if (!(c.reg(0x5310) >> (2 * p) & 2))
 		return;
-	u16 const vid = f[12] == 0x81 && f[13] == 0x00 && f.size() >= 16 ? ((f[14] << 8) | f[15]) & 0xfff
-		: (c.reg(u16(0x4e1c + (p >> 1) * 4)) >> ((p & 1) ? 12 : 0)) & 0xfff;
-	m_sys->tables().learn(&f[6], vid, p);
+	u16 const tag = f[12] == 0x81 && f[13] == 0x00 && f.size() >= 16 ? ((f[14] << 8) | f[15]) & 0xfff : 0;
+	u16 const pvid = (c.reg(u16(0x4e1c + (p >> 1) * 4)) >> ((p & 1) ? 12 : 0)) & 0xfff;
+	m_sys->tables().learn(&f[6], tag ? tag : pvid, p);
 }
 
 void controller::powercut()
