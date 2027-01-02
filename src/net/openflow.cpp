@@ -322,6 +322,13 @@ void of_controller::set_flows(const std::vector<flow> &flows)
 	sync();
 }
 
+u32 of_controller::ask()
+{
+	u32 const question = m_xid;
+	send(OFPT_BARRIER_REQUEST, {});
+	return question;
+}
+
 // Install what differs: deletes first, so a changed match can't linger. It is one
 // bundle: a flow that is gone before the new one is there loses frames, and the
 // one that floods is for all ports, so a change of one port would lose others'.
@@ -411,7 +418,9 @@ void of_controller::handle(u8 type, u32 xid, const u8 *b, size_t len)
 	case OFPT_HELLO:
 	case OFPT_ECHO_REPLY:
 	case OFPT_EXPERIMENTER:			// that a bundle is open, or has been taken
+		break;
 	case OFPT_BARRIER_REPLY:
+		m_answered = xid;
 		break;
 	case OFPT_ECHO_REQUEST:
 		send(OFPT_ECHO_REPLY, std::vector<u8>(b, b + len), xid);

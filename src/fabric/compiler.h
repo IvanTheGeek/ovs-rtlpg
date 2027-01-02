@@ -34,6 +34,7 @@
 
 struct fabric_config {
 	u16 ageing_s = 300;		// L2 ageing time
+	u16 later = 0;			// ports that are forwarding, and not yet in the flows (fabric.h): bit n physical port n
 };
 
 enum : u8 { TABLE_CLASSIFY = 0, TABLE_LEARN = 1, TABLE_L2 = 2, TABLE_FLOOD = 3 };

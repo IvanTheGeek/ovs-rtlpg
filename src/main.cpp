@@ -479,13 +479,13 @@ int main(int argc, char **argv)
 			sys.nic().peers = (sys.nic().peers & ~(1u << p)) | (u16(exists) << p);
 		};
 	}
+	std::unique_ptr<fabric> fab;
 	sys.nic().transmit = [&](unsigned p, const std::vector<u8> &f) {
 		if (wire && int(p) == nic_port)
 			wire->send(f);
-		else if (ofp)
-			ofp->packet_out(p, f);
+		else if (fab)
+			fab->send(p, f);
 	};
-	std::unique_ptr<fabric> fab;
 	if (ofp) {
 		fab = std::make_unique<fabric>(sys, *ofp, fcfg);
 		fab->trace = trace_of;

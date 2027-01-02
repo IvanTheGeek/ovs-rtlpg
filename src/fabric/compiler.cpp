@@ -57,7 +57,7 @@ std::vector<flow> compile_flows(const switch_core &core, const switch_tables &ta
 	// MSTP_STATES, 2 bits a port: 11 forwarding; 01 blocking, 10 learning and
 	// 00 disabled all forward nothing (learning would learn: not modelled).
 	// The CPU port always forwards.
-	auto forwarding = [&](unsigned p) { return p == CPU_PORT || (core.reg(MSTP_STATES) >> (2 * p) & 3) == 3; };
+	auto forwarding = [&](unsigned p) { return p == CPU_PORT || ((core.reg(MSTP_STATES) >> (2 * p) & 3) == 3 && !(cfg.later >> p & 1)); };
 	auto isolation = [&](unsigned p) -> u64 {
 		u64 m = core.reg(PORT_ISOLATION + 4 * p) & 0x3ff;
 		for (unsigned q : ports)

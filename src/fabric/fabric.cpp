@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 // The registers compile_flows() reads: ingress frame types, VLAN control,
 // ingress filter, PVIDs (0x4e1c-0x4e2c), isolation (0x50c0-0x50e4), the
@@ -64,18 +65,54 @@ std::vector<u32> fabric::inputs() const
 	std::vector<u32> v;
 	for (u16 r : s_inputs)
 		v.push_back(m_sys.core().reg(r));
+	v.push_back(m_cfg.later);
+	return v;
+}
+
+// The ports that are forwarding, in MSTP_STATES
+static u16 forwarding(const switch_core &core)
+{
+	u16 v = 0;
+	for (unsigned p = 0; p < 9; p++)
+		v |= u16((core.reg(0x5310) >> (2 * p) & 3) == 3) << p;
 	return v;
 }
 
 void fabric::update()
 {
+	using namespace std::chrono_literals;
+	auto const now = clock::now();
+	auto const ask = [&] {
+		m_question = m_of.ask();
+		m_next = now + 1ms;
+	};
+	u16 const open = forwarding(m_sys.core());
+	bool const shuts = m_open & ~open;
+	if (shuts)
+		m_answers = 11;		// that it has the flows, and ten more
+	else if (m_answers && now >= m_next && m_of.answered(m_question) && --m_answers)
+		ask();
+	m_cfg.later = m_answers ? open & ~m_open : 0;
 	std::vector<u32> in = inputs();
-	if (in == m_last && m_sys.tables().version == m_version)
-		return;
-	m_last = std::move(in);
-	m_version = m_sys.tables().version;
-	m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_cfg));
-	compiles++;
+	if (in != m_last || m_sys.tables().version != m_version) {
+		m_last = std::move(in);
+		m_version = m_sys.tables().version;
+		m_of.set_flows(compile_flows(m_sys.core(), m_sys.tables(), m_sys.board_info(), m_cfg));
+		if (shuts)
+			ask();
+		m_open = open & ~m_cfg.later;
+		compiles++;
+	}
+	if (!m_answers)
+		for (auto &[port, frame] : std::exchange(m_waiting, {}))
+			m_of.packet_out(port, frame);
 }
 
-
+void fabric::send(unsigned port, const std::vector<u8> &frame)
+{
+	// it may have shut a port since the last update()
+	if (m_answers || m_open & ~forwarding(m_sys.core()) || !m_waiting.empty())
+		m_waiting.emplace_back(port, frame);
+	else
+		m_of.packet_out(port, frame);
+}

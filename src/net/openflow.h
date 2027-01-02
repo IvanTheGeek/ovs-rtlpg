@@ -40,6 +40,10 @@ public:
 	void poll();
 	void packet_out(unsigned phys_port, const std::vector<u8> &frame);
 	void set_flows(const std::vector<flow> &flows);
+	// Ask the switch to say when it has done all that it was sent so far. Returns
+	// the question's number. With no switch there, each counts as answered.
+	u32 ask();
+	bool answered(u32 question) const { return m_conn < 0 || int32_t(m_answered - question) >= 0; }
 	size_t flows_installed() const { return m_installed.size(); }
 
 	// A frame a flow in `table` sent to the controller.
@@ -66,6 +70,7 @@ private:
 	int m_listen = -1, m_conn = -1;
 	std::vector<u8> m_in;
 	u32 m_xid = 1;
+	u32 m_answered = 0;			// the last BARRIER_REQUEST that was
 	bool m_bundles = true, m_open = false;			// flow_mod() goes into one; there is one
 	std::vector<flow> m_flows;				// what should be installed
 	std::map<std::string, flow> m_installed;		// by match text
