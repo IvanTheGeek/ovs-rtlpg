@@ -103,6 +103,7 @@ public:
 	u64 slice = 0, slice_phase = 0;
 	u64 instructions = 0;			// counted only while tracing
 	u64 cycles = 0;
+	static constexpr u64 SECOND = 125000000 / 4;	// in machine cycles: the DW8051 takes 4 clocks for one
 	u64 resets = 0;
 	bool trace_reset = false;		// log each chip reset to stderr
 	u64 uart_lines = 0;			// sent so far, to place a reset in the console
@@ -169,6 +170,7 @@ private:
 	bool m_clock_set = false;		// HW_CONF written since the last reset: setup_clock() ran
 	bool m_switch_init = false;		// the switch init done since power-on (early_reset_hang)
 	bool m_held = false;			// an early reset hung the chip
+	u64 m_seconds = 0;			// the whole ones that the tables know of
 	std::deque<u8> m_rx;
 	std::unique_ptr<util::disasm_interface> m_dasm;
 	chip_identity const &m_id = m_board.id;

@@ -125,6 +125,8 @@ bool switch_tables::learn(const u8 mac[6], u16 vid, unsigned p)
 	if (mac[0] & 1)
 		return false;
 	l2_entry *e = l2_find(mac, vid);
+	if (e)
+		e->quiet = 0;
 	if (e && (is_static(*e) || port(*e) == p))
 		return false;
 	if (!e) {
@@ -150,11 +152,24 @@ bool switch_tables::age_out(const u8 mac[6], u16 vid, unsigned p)
 	return true;
 }
 
+void switch_tables::second()
+{
+	for (auto &e : m_l2) {
+		bool const ages = ageing_s && e.present && !is_l3mc(e) && !(e.b >> 8 & 1) && !is_static(e) && ageing_ports >> port(e) & 1;
+		if (ages && ++e.quiet > ageing_s) {
+			e.present = false;
+			version++;
+		}
+	}
+}
+
 switch_tables::l2_entry *switch_tables::l2_free()
 {
 	for (auto &e : m_l2)
-		if (!e.present)
+		if (!e.present) {
+			e.quiet = 0;
 			return &e;
+		}
 	return nullptr;
 }
 
@@ -282,6 +297,7 @@ void switch_tables::table_exec(u32 ctrl)
 			}
 			e->present = true;
 			e->a = in.a; e->b = in.b; e->c = in.c;
+			e->quiet = 0;
 			l2_out(e, e->idx);
 			// A unicast entry written with age 0 and no static bit is a
 			// free slot (l2.delete, the old l2_delete: their delete).
@@ -329,6 +345,7 @@ void switch_tables::table_exec(u32 ctrl)
 		e->a = m_core.reg(DATA_IN_A);
 		e->b = m_core.reg(DATA_IN_B);
 		e->c = m_core.reg(DATA_IN_C);
+		e->quiet = 0;
 		return;
 	}
 	l2_out(e, e ? e->idx : idx);

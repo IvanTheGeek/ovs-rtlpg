@@ -49,7 +49,9 @@
 // 256 bytes (SFF-8472 A0h) or 512 (A0h, then the A2h diagnostics); see
 // tools/mksfp.py. --trace-i2c logs every I2C transfer.
 //
-// --ageing S sets the L2 ageing time (300 s), for tests that watch it.
+// --ageing S sets the L2 ageing time (300 s; 0: an address stays), for tests
+// that watch it. Open vSwitch ages the addresses on its ports, by the wall
+// clock. Without --ofp they age in firmware time (sys/tables.h).
 //
 // --print-flows prints the flow set the chip's state compiles to
 // (fabric/compiler.h) on stdout when rtlsim ends.
@@ -384,6 +386,8 @@ int main(int argc, char **argv)
 		sys.switch_init_mask = switch_init_mask;
 		if (nic_rx_ring >= 0)
 			sys.nic().rx_ring_cap = unsigned(nic_rx_ring);
+		sys.tables().ageing_s = fcfg.ageing_s;
+		sys.tables().ageing_ports = ofp_path ? 0 : 0x3ff;
 		if (cov_file)
 			sys.cpu().cov = &cov_bits;
 		if (powercut_after >= 0)

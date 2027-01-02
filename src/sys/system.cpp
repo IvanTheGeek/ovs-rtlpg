@@ -502,5 +502,7 @@ bool rtl837x_system::run(int cycles)
 		if (stop_on_halt && at_halt())
 			m_halted = true;
 	}
+	for (; m_seconds < this->cycles / SECOND; m_seconds++)
+		m_tables.second();
 	return !m_halted;
 }

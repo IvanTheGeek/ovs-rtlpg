@@ -55,8 +55,8 @@
 //       CRs removed; \ and bytes outside 0x20-0x7e but tab as \\ and \xHH
 //   nic inject <port> <hex>           ok taken | ok dropped (a frame on physical port,
 //       dropped if the port has no link; on a port that is forwarding or
-//       learning the L2 table learns its unicast source, as the fabric's does
-//       (no ageing);
+//       learning the L2 table learns its unicast source, as the fabric's does,
+//       and it ages out --ageing S (300) s of firmware time after its last frame;
 //       an untagged IGMP one on a port the firmware set to trap IGMP reaches
 //       the CPU as it came in, with no 802.1Q tag, as the fabric's does; so
 //       does one to a reserved multicast address the firmware has the chip

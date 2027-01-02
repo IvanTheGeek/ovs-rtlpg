@@ -32,6 +32,7 @@ public:
 		bool present = false;
 		u16 idx = 0;
 		u32 a = 0, b = 0, c = 0;
+		unsigned quiet = 0;	// seconds without a frame from it (second())
 	};
 	static constexpr int L2_MAX = 4096;
 
@@ -69,6 +70,14 @@ public:
 	bool learn(const u8 mac[6], u16 vid, unsigned port);
 	// Ageing: drops the dynamic entry if it still says `port`.
 	bool age_out(const u8 mac[6], u16 vid, unsigned port);
+	// Ageing on the ports that Open vSwitch doesn't have, whose flows do it for
+	// the others (fabric/fabric.h): second() comes once a second of the
+	// firmware's time, and a dynamic entry on one of these ports goes when no
+	// frame has come from it for ageing_s of them, with 0 never. On the chip its
+	// age falls by one in every seventh of that time.
+	u16 ageing_ports = 0;
+	unsigned ageing_s = 300;
+	void second();
 	// Bumped by every change to the VLAN or L2 table.
 	u64 version = 0;
 	// A table command that takes time (control mode's reg busy 5cac 1 <n>):
