@@ -115,8 +115,8 @@ def main():
         way = switch({P: 0}, SNOOP)
         got = way(P, ALL)[0], way(P, REPORT)[0], way(P, REPORT, dl_type="0x0800", nw_proto="17")[0], way(P, BPDU)[0], way(Q, REPORT, **IS_IGMP)[0]
         check(got == (set(), set(), set(), {("cpu", None)}, {("cpu", None)}), f"IGMP trapped and the port closed: nothing else reaches the CPU from there than IGMP and BPDUs, and from another port IGMP does {got}")
-        got = [switch({P: 2}, {INGRESS: 1 << 2 * P})(P, ALL, vid)[1] for vid in (None, 1)] + [switch({P: 2}, {VLAN_CTRL: 4, VLAN_FILTER: 0x1f8})(P, ALL, vid)[1] for vid in (1, 2)]
-        check(got == [[], [1], [1], []], f"learning: not without a tag where the port takes tagged frames only, nor in a VLAN that it isn't in {got}")
+        got = [switch({P: 2}, {INGRESS: 1 << 2 * P})(P, ALL, vid)[1] for vid in (None, 0, 1)] + [switch({P: 2}, {INGRESS: 1 << 2 * P, **SNOOP})(P, REPORT, 0, **IS_IGMP)] + [switch({P: 2}, {VLAN_CTRL: 4, VLAN_FILTER: 0x1f8})(P, ALL, vid)[1] for vid in (1, 2)]
+        check(got == [[], [], [1], (set(), []), [1], []], f"learning: not without a tag, or with a priority tag, where the port takes tagged frames only, nor in a VLAN that it isn't in {got}")
 
         some = dict(zip(PORTS, (2, 0, 3, 1, 2, 3)))
         way, open_ = switch(some), [p for p, s in some.items() if s == 3]
